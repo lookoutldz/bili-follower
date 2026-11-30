@@ -183,6 +183,24 @@ class UnfollowHandlerTest @Autowired constructor(
 	}
 
 	@Test
+	fun `five failures in a row stop the job and keep everyone listed`() {
+		for ((i, mid) in listOf(1004L, 1005L, 1006L).withIndex()) {
+			follower(mid)
+			pending.save(PendingUnfollow(mid, Instant.EPOCH.plusSeconds(10L + i), null))
+		}
+		for (mid in 1001L..1005L) expectModify(mid, code(-111))
+		var cursor = handler.prepare("{}").cursor
+		repeat(4) { cursor = assertIs<StepOutcome.Progress>(handler.step(ctx(cursor))).cursor }
+
+		val stopped = assertIs<StepOutcome.Failed>(handler.step(ctx(cursor)))
+
+		assertEquals("连续 5 人失败，已停止：m", stopped.message)
+		assertEquals(1, stopped.failedDelta)
+		server.verify()
+		assertTrue((1001L..1006L).all { pending.existsById(it) })
+	}
+
+	@Test
 	fun `risk control propagates and the person is not deleted`() {
 		expectModify(1001, code(-352))
 
@@ -219,6 +237,20 @@ class UnfollowHandlerTest @Autowired constructor(
 
 		assertEquals(2, prepared.total)
 		assertEquals(null, prepared.message?.takeIf { it.startsWith("本次最多") })
+	}
+
+	@Test
+	fun `explicit mids keep only people still listed, oldest first, then the cap`() {
+		follower(1004)
+		pending.save(PendingUnfollow(1004, Instant.EPOCH.plusSeconds(10), null))
+		pending.deleteById(1002)
+		settings.update(AppSettings(relationWriteCap = 2))
+
+		val prepared = handler.prepare("""{"mids":[1004,1003,1002,1001]}""")
+
+		assertEquals(2, prepared.total)
+		assertTrue(checkNotNull(prepared.cursor).contains(""""mids":[1001,1003]"""), prepared.cursor)
+		assertEquals("本次最多取关 2 人，剩余 1 人留在清单中", prepared.message)
 	}
 
 	@Test

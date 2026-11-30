@@ -163,7 +163,7 @@ class BilibiliHttp(
 		return when (response.code) {
 			0 -> response.data
 			-101 -> throw NotLoggedInException()
-			-352, -412 -> throw RiskControlException(response.code)
+			-352, -412, -799 -> throw RiskControlException(response.code)
 			else -> throw BilibiliApiException(response.code, response.message)
 		}
 	}

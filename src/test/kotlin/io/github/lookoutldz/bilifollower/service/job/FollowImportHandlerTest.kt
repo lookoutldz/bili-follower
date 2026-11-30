@@ -170,6 +170,38 @@ class FollowImportHandlerTest @Autowired constructor(
 	}
 
 	@Test
+	fun `five failures in a row stop the job with the last Bilibili message`() {
+		for (mid in 1L..5L) expectFollow(mid, code(22120))
+		var cursor = handler.prepare("""{"mids":[1,2,3,4,5,6]}""").cursor
+		repeat(4) {
+			val out = assertIs<StepOutcome.Progress>(handler.step(ctx(cursor)))
+			assertEquals(1, out.failedDelta)
+			cursor = out.cursor
+		}
+
+		val stopped = assertIs<StepOutcome.Failed>(handler.step(ctx(cursor)))
+
+		assertEquals("连续 5 人失败，已停止：m", stopped.message)
+		assertEquals(1, stopped.failedDelta)
+		assertEquals(0, stopped.doneDelta)
+		server.verify()
+	}
+
+	@Test
+	fun `a success or a skip resets the run of failures`() {
+		for (mid in 1L..4L) expectFollow(mid, code(22120))
+		expectFollow(5, ok())
+		for (mid in 6L..9L) expectFollow(mid, code(22120))
+		for (mid in 11L..14L) expectFollow(mid, code(22120))
+		val prepared = handler.prepare("""{"mids":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}""")
+		follower(10)
+		var cursor = prepared.cursor
+		repeat(14) { cursor = assertIs<StepOutcome.Progress>(handler.step(ctx(cursor))).cursor }
+
+		server.verify()
+	}
+
+	@Test
 	fun `risk control propagates`() {
 		expectFollow(1, code(-352))
 

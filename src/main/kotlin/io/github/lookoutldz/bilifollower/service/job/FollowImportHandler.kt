@@ -38,6 +38,7 @@ class FollowImportHandler(
 		val followed: Int = 0,
 		val failed: Int = 0,
 		val truncated: Boolean = false,
+		val consecutiveFailures: Int = 0,
 	)
 
 	override fun prepare(params: String): Prepared {
@@ -67,21 +68,19 @@ class FollowImportHandler(
 		if (cursor.index >= cursor.mids.size) return StepOutcome.Finished(summary(cursor))
 		val mid = cursor.mids[cursor.index]
 
-		var followed = 0
-		var failed = 0
-		var done = 1
-		if (!followers.existsById(mid)) {
-			try {
-				follow(mid)
-				followed = 1
-			} catch (e: BilibiliApiException) {
-				// Transport failures are retried by the runner; other codes only fail this person.
-				if (e.code == TRANSPORT_ERROR) throw e
-				done = 0
-				failed = 1
-			}
-		}
-		val next = cursor.copy(index = cursor.index + 1, followed = cursor.followed + followed, failed = cursor.failed + failed)
+		// Other codes only fail this person, unless too many fail in a row.
+		val requested = !followers.existsById(mid)
+		val attempt = if (requested) PersonAttempt.run(cursor.consecutiveFailures) { follow(mid) } else PersonAttempt.SKIPPED
+		attempt.stopMessage?.let { return StepOutcome.Failed(it, failedDelta = 1) }
+		val followed = if (requested && attempt.succeeded) 1 else 0
+		val failed = if (attempt.succeeded) 0 else 1
+		val done = 1 - failed
+		val next = cursor.copy(
+			index = cursor.index + 1,
+			followed = cursor.followed + followed,
+			failed = cursor.failed + failed,
+			consecutiveFailures = attempt.consecutiveFailures,
+		)
 		if (next.index >= next.mids.size) return StepOutcome.Finished(summary(next), done, failed)
 		return StepOutcome.Progress(mapper.writeValueAsString(next), done, failed, progress(next))
 	}
@@ -105,7 +104,6 @@ class FollowImportHandler(
 
 	private companion object {
 		const val MAX_MIDS = 500
-		const val TRANSPORT_ERROR = -1
 		const val ACT_FOLLOW = 1
 
 		/** Business code for "already following". TODO(Task 12): verify 22014 against a real account. */

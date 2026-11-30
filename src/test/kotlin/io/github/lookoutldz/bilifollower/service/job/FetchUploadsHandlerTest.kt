@@ -113,6 +113,28 @@ class FetchUploadsHandlerTest @Autowired constructor(
 	}
 
 	@Test
+	fun `prepare rejects a job with nobody to check`() {
+		for (mid in listOf(1001L, 1002L, 1003L)) follower(mid, checkedAt = NOW.minus(1, ChronoUnit.DAYS))
+
+		assertEquals("没有需要检查的人", assertFailsWith<BadRequestException> { handler.prepare("{}") }.message)
+		assertEquals("没有需要检查的人", assertFailsWith<BadRequestException> { handler.prepare("""{"mids":[]}""") }.message)
+	}
+
+	@Test
+	fun `five failures in a row stop the job`() {
+		for (mid in listOf(1004L, 1005L)) follower(mid)
+		expectNav()
+		for (mid in 1001L..1005L) expectArc(mid, withSuccess("""{"code":-404,"message":"啥都木有"}""", MediaType.APPLICATION_JSON))
+		var cursor = handler.prepare("""{"mids":[1001,1002,1003,1004,1005]}""").cursor
+		repeat(4) { cursor = assertIs<StepOutcome.Progress>(handler.step(ctx(cursor))).cursor }
+
+		val stopped = assertIs<StepOutcome.Failed>(handler.step(ctx(cursor)))
+
+		assertEquals("连续 5 人失败，已停止：啥都木有", stopped.message)
+		server.verify()
+	}
+
+	@Test
 	fun `prepare rejects malformed params`() {
 		assertFailsWith<BadRequestException> { handler.prepare("not json") }
 	}

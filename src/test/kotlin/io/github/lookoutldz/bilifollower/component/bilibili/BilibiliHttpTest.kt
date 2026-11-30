@@ -105,6 +105,17 @@ class BilibiliHttpTest {
 	}
 
 	@Test
+	fun tooFrequentCodeMapsToRiskControl() {
+		server.expect(requestTo("https://api.bilibili.com/x/test"))
+			.andRespond(json("""{"code":-799,"message":"请求过于频繁，请稍后再试"}"""))
+
+		val e = assertFailsWith<RiskControlException> { http.get("https://api.bilibili.com/x/test", emptyMap(), type) }
+
+		assertEquals(-799, e.code)
+		assertEquals(GateMode.COOLDOWN, gate.status().mode)
+	}
+
+	@Test
 	fun riskControlFromWbiKeyPrefetchCoolsGateWithoutSendingTheRequest() {
 		// The real provider fetches nav through the gate as an exempt call, which never records hits itself.
 		val keys = WbiKeyProvider { gate.execute(exempt = true) { throw RiskControlException(-352) } }

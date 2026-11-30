@@ -42,6 +42,7 @@ class UnfollowHandler(
 		val unfollowed: Int = 0,
 		val failed: Int = 0,
 		val truncated: Boolean = false,
+		val consecutiveFailures: Int = 0,
 	)
 
 	override fun prepare(params: String): Prepared {
@@ -72,21 +73,19 @@ class UnfollowHandler(
 		if (cursor.index >= cursor.mids.size) return StepOutcome.Finished(summary(cursor))
 		val mid = cursor.mids[cursor.index]
 
-		var unfollowed = 0
-		var failed = 0
-		var done = 1
-		if (pending.existsById(mid)) {
-			try {
-				unfollow(mid)
-				unfollowed = 1
-			} catch (e: BilibiliApiException) {
-				// Transport failures are retried by the runner; other codes only fail this person.
-				if (e.code == TRANSPORT_ERROR) throw e
-				done = 0
-				failed = 1
-			}
-		}
-		val next = cursor.copy(index = cursor.index + 1, unfollowed = cursor.unfollowed + unfollowed, failed = cursor.failed + failed)
+		// Other codes only fail this person, unless too many fail in a row.
+		val requested = pending.existsById(mid)
+		val attempt = if (requested) PersonAttempt.run(cursor.consecutiveFailures) { unfollow(mid) } else PersonAttempt.SKIPPED
+		attempt.stopMessage?.let { return StepOutcome.Failed(it, failedDelta = 1) }
+		val unfollowed = if (requested && attempt.succeeded) 1 else 0
+		val failed = if (attempt.succeeded) 0 else 1
+		val done = 1 - failed
+		val next = cursor.copy(
+			index = cursor.index + 1,
+			unfollowed = cursor.unfollowed + unfollowed,
+			failed = cursor.failed + failed,
+			consecutiveFailures = attempt.consecutiveFailures,
+		)
 		if (next.index >= next.mids.size) return StepOutcome.Finished(summary(next), done, failed)
 		return StepOutcome.Progress(mapper.writeValueAsString(next), done, failed, progress(next))
 	}
@@ -110,7 +109,6 @@ class UnfollowHandler(
 	}
 
 	private companion object {
-		const val TRANSPORT_ERROR = -1
 		const val ACT_UNFOLLOW = 2
 
 		/**
