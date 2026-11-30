@@ -37,9 +37,11 @@ class BilibiliHttp(
 		val query: Map<String, Any?> =
 			if (wbi) WbiSigner.sign(params, wbiKeys.mixinKey(), clock.instant().epochSecond) else params
 		val uri = URI.create(withQuery(url, query))
-		unwrap(
-			client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader())
-				.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } },
+		requireData(
+			unwrap(
+				client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader())
+					.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } },
+			),
 		)
 	}
 
@@ -47,7 +49,18 @@ class BilibiliHttp(
 		url: String,
 		form: Map<String, Any?>,
 		type: ParameterizedTypeReference<BiliResponse<T>>,
-	): T {
+	): T = requireData(post(url, form, type))
+
+	/** Write endpoints whose `data` may be absent or null. Same csrf, gate and error mapping as [postForm]. */
+	fun postFormAction(url: String, form: Map<String, Any?>) {
+		post(url, form, ACTION_TYPE)
+	}
+
+	private fun <T> post(
+		url: String,
+		form: Map<String, Any?>,
+		type: ParameterizedTypeReference<BiliResponse<T>>,
+	): T? {
 		val csrf = credentials.csrf() ?: throw NotLoggedInException("Missing bili_jct cookie")
 		val body = LinkedMultiValueMap<String, String>()
 		for ((k, v) in form) if (v != null) body.add(k, v.toString())
@@ -77,10 +90,13 @@ class BilibiliHttp(
 		else -> body()
 	}
 
-	private fun <T> unwrap(response: BiliResponse<T>?): T {
+	private fun <T> requireData(data: T?): T = data ?: throw BilibiliApiException(0, "Bilibili returned no data")
+
+	/** Maps the Bilibili code; returns `data`, which may be null. */
+	private fun <T> unwrap(response: BiliResponse<T>?): T? {
 		if (response == null) throw BilibiliApiException(-1, "Empty response from Bilibili")
 		return when (response.code) {
-			0 -> @Suppress("UNCHECKED_CAST") (response.data as T) // callers declare T nullable when data may be absent
+			0 -> response.data
 			-101 -> throw NotLoggedInException()
 			-352, -412 -> throw RiskControlException(response.code)
 			else -> throw BilibiliApiException(response.code, response.message)
@@ -88,6 +104,7 @@ class BilibiliHttp(
 	}
 
 	private companion object {
+		val ACTION_TYPE = object : ParameterizedTypeReference<BiliResponse<Any>>() {}
 		const val USER_AGENT =
 			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 	}

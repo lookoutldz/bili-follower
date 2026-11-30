@@ -150,4 +150,42 @@ class BilibiliHttpTest {
 		assertFailsWith<NotLoggedInException> { http.postForm("https://api.bilibili.com/x/post", mapOf("fid" to 7), type) }
 		server.verify()
 	}
+
+	@Test
+	fun getWithoutDataFails() {
+		server.expect(requestTo("https://api.bilibili.com/x/test"))
+			.andRespond(json("""{"code":0,"message":"0"}"""))
+
+		val e = assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/test", emptyMap(), type) }
+
+		assertEquals(0, e.code)
+		assertEquals("Bilibili returned no data", e.message)
+	}
+
+	@Test
+	fun postFormWithoutDataFails() {
+		server.expect(requestTo("https://api.bilibili.com/x/post"))
+			.andRespond(json("""{"code":0,"message":"0","data":null}"""))
+
+		assertFailsWith<BilibiliApiException> { http.postForm("https://api.bilibili.com/x/post", emptyMap(), type) }
+	}
+
+	@Test
+	fun postFormActionAcceptsNullData() {
+		server.expect(requestTo("https://api.bilibili.com/x/post"))
+			.andExpect(content().string(org.hamcrest.Matchers.containsString("csrf=tok")))
+			.andRespond(json("""{"code":0,"data":null}"""))
+
+		http.postFormAction("https://api.bilibili.com/x/post", mapOf("fid" to 7))
+		server.verify()
+	}
+
+	@Test
+	fun postFormActionMapsRisk() {
+		server.expect(requestTo("https://api.bilibili.com/x/post"))
+			.andRespond(json("""{"code":-352,"message":"risk"}"""))
+
+		assertFailsWith<RiskControlException> { http.postFormAction("https://api.bilibili.com/x/post", emptyMap()) }
+		assertEquals(GateMode.COOLDOWN, gate.status().mode)
+	}
 }
