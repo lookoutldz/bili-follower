@@ -12,6 +12,9 @@ import io.github.lookoutldz.bilifollower.repository.FollowGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
 import io.github.lookoutldz.bilifollower.repository.PendingUnfollowRepository
+import io.github.lookoutldz.bilifollower.service.GroupRules.DEFAULT_TAG_ID
+import io.github.lookoutldz.bilifollower.service.GroupRules.SPECIAL_FOLLOW_ID
+import io.github.lookoutldz.bilifollower.service.GroupRules.SPECIAL_IDS
 import org.springframework.stereotype.Service
 
 /** Group management and membership changes. Network first, then a short local write per batch. */
@@ -29,7 +32,7 @@ class GroupService(
 		val allFollowers = followers.findAll()
 		val relations = followerGroups.findAll()
 		val countByTag = relations.groupingBy { it.tagId }.eachCount()
-		val customMidsOfFollowers = relations.filter { it.tagId !in SPECIAL_IDS }.map { it.mid }.toSet()
+		val customMidsOfFollowers = GroupRules.midsInCustomGroups(relations)
 		val allGroups = groups.findAll()
 
 		val result = mutableListOf(
@@ -157,9 +160,6 @@ class GroupService(
 	}
 
 	private companion object {
-		const val DEFAULT_TAG_ID = 0L
-		const val SPECIAL_FOLLOW_ID = -10L
 		const val MAX_NAME_LENGTH = 16
-		val SPECIAL_IDS = setOf(DEFAULT_TAG_ID, SPECIAL_FOLLOW_ID)
 	}
 }
