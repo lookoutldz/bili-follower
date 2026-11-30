@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: bili-follower
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:sqlite:${user.home}/.bili-follower/bili-follower.db
+    driver-class-name: org.sqlite.JDBC
+  jpa:
+    open-in-view: false
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
+    hibernate:
+      ddl-auto: validate
+server:
+  address: 127.0.0.1
+  port: 8080

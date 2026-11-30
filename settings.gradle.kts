@@ -1,0 +1,1 @@
+rootProject.name = "bili-follower"
