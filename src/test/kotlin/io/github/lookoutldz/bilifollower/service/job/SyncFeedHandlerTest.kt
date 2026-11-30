@@ -96,7 +96,10 @@ class SyncFeedHandlerTest @Autowired constructor(
 		assertEquals(2, first.doneDelta)
 		val last = assertIs<StepOutcome.Finished>(handler.step(ctx(first.cursor)))
 		assertEquals(1, last.doneDelta)
-		assertEquals("已获取 3 个视频（覆盖 2 位 UP 主）", last.message)
+		assertEquals(
+			"已获取 3 个视频（覆盖 2 位 UP 主）。B 站动态流只能回溯到 2025-10-09，更早的投稿需用「补全活跃度未知的人」查询",
+			last.message,
+		)
 		server.verify()
 
 		assertEquals(setOf("BV1aaaaaaaa1", "BV1bbbbbbbb2", "BV1cccccccc3"), videos.findAll().map { it.bvid }.toSet())
@@ -105,7 +108,7 @@ class SyncFeedHandlerTest @Autowired constructor(
 		assertEquals(0, videos.findById("BV1bbbbbbbb2").get().duration) // "45" is not mm:ss
 		assertNull(followers.findById(1001).get().quietSince)
 		assertNull(followers.findById(1002).get().quietSince)
-		assertNotNull(followers.findById(1003).get().quietSince)
+		assertEquals(Instant.ofEpochSecond(1760000000), followers.findById(1003).get().quietSince)
 		assertEquals(Instant.ofEpochSecond(1760100000), followers.findById(1001).get().lastUploadAt)
 	}
 
@@ -166,7 +169,7 @@ class SyncFeedHandlerTest @Autowired constructor(
 	fun `a video older than the cutoff does not count as seen`() {
 		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1"))).andRespond(json("feed_page1.json"))
 		val cutoff = 1760085000L
-		val cursor = """{"offset":null,"page":1,"cutoff":$cutoff,"seen":[]}"""
+		val cursor = """{"offset":null,"page":1,"cutoff":$cutoff,"latest":{}}"""
 
 		assertIs<StepOutcome.Finished>(handler.step(ctx(cursor)))
 
@@ -180,7 +183,7 @@ class SyncFeedHandlerTest @Autowired constructor(
 		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1")))
 			.andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
 
-		val out = assertIs<StepOutcome.Finished>(handler.step(ctx(prepareLong().cursor)))
+		val out = assertIs<StepOutcome.Failed>(handler.step(ctx(prepareLong().cursor)))
 
 		assertEquals("动态流分页异常，已提前结束", out.message)
 		assertEquals(2, out.doneDelta)
@@ -194,10 +197,62 @@ class SyncFeedHandlerTest @Autowired constructor(
 			.andRespond(withSuccess(empty, MediaType.APPLICATION_JSON))
 
 		val first = assertIs<StepOutcome.Progress>(handler.step(ctx(prepareLong().cursor)))
-		val second = assertIs<StepOutcome.Finished>(handler.step(ctx(first.cursor)))
+		val second = assertIs<StepOutcome.Failed>(handler.step(ctx(first.cursor)))
 
 		assertEquals("动态流分页异常，已提前结束", second.message)
 		assertNull(followers.findById(1003).get().quietSince)
+	}
+
+	@Test
+	fun `a feed exhausted before the cutoff only marks people quiet since the oldest item seen`() {
+		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1"))).andRespond(json("feed_page2.json"))
+		val oldestSeen = Instant.ofEpochSecond(1760000000) // the only item of feed_page2.json
+		followers.save(followers.findById(1002).get().apply { lastUploadAt = oldestSeen.plusSeconds(50000) })
+		followers.save(followers.findById(1003).get().apply { lastUploadAt = Instant.ofEpochSecond(1700000000) })
+		followers.save(
+			Follower(
+				mid = 1004, uname = "u1004", face = "", sign = "", officialDesc = null, officialType = -1, vipStatus = 0,
+				isMutual = false, followedAt = null, isDeactivated = false, lastUploadAt = null,
+				uploadsCheckedAt = null, syncedAt = Instant.EPOCH, quietSince = Instant.ofEpochSecond(1600000000),
+			),
+		)
+		val prepared = handler.prepare("""{"lookbackDays": 36500}""")
+
+		val out = assertIs<StepOutcome.Finished>(handler.step(ctx(prepared.cursor)))
+
+		assertEquals(
+			"已获取 1 个视频（覆盖 1 位 UP 主）。B 站动态流只能回溯到 2025-10-09，更早的投稿需用「补全活跃度未知的人」查询",
+			out.message,
+		)
+		assertNull(followers.findById(1001).get().quietSince) // seen in the feed
+		assertNull(followers.findById(1002).get().quietSince) // not seen, but uploaded after the oldest item
+		assertEquals(oldestSeen, followers.findById(1003).get().quietSince) // last upload before what the feed covers
+		assertEquals(Instant.ofEpochSecond(1600000000), followers.findById(1004).get().quietSince) // keeps the earlier value
+	}
+
+	@Test
+	fun `a feed that runs out with only non-video items marks nobody`() {
+		val body = """{"code":0,"message":"0","data":{"has_more":false,"offset":"","items":[
+			{"id_str":"9","type":"DYNAMIC_TYPE_DRAW","modules":{"module_author":{"mid":1002,"pub_ts":1760090000}}}]}}"""
+		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1")))
+			.andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+
+		assertIs<StepOutcome.Finished>(handler.step(ctx(prepareLong().cursor)))
+
+		assertTrue(followers.findAll().all { it.quietSince == null })
+	}
+
+	@Test
+	fun `a page without has_more fails the job and marks nobody`() {
+		val body = Fixtures.load("feed_page2.json").replace("\"has_more\": false,", "")
+		check(!body.contains("has_more"))
+		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1")))
+			.andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+
+		val out = assertIs<StepOutcome.Failed>(handler.step(ctx(prepareLong().cursor)))
+
+		assertEquals("动态流返回异常（缺少 has_more），已停止", out.message)
+		assertTrue(followers.findAll().all { it.quietSince == null })
 	}
 
 	@Test

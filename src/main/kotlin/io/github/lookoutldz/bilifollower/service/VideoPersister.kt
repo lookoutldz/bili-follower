@@ -66,17 +66,17 @@ class VideoPersister(
 	}
 
 	/**
-	 * After a complete feed walk back to [cutoff]: followers not in [seenMids] and without a known upload after
-	 * [cutoff] get `quietSince = min(old, cutoff)`.
+	 * After a feed walk that covered everything from [since] to now: followers not in [seenMids] (mids with a video at
+	 * or after [since]) and without a known upload at or after [since] get `quietSince = min(old, since)`.
 	 */
 	@Transactional
-	fun markQuietSince(cutoff: Instant, seenMids: Set<Long>) {
+	fun markQuietSince(since: Instant, seenMids: Set<Long>) {
 		for (f in followers.findAll()) {
 			if (f.mid in seenMids) continue
 			val last = f.lastUploadAt
-			if (last != null && !last.isBefore(cutoff)) continue
+			if (last != null && !last.isBefore(since)) continue
 			val quiet = f.quietSince
-			if (quiet == null || quiet.isAfter(cutoff)) f.quietSince = cutoff
+			if (quiet == null || quiet.isAfter(since)) f.quietSince = since
 		}
 	}
 

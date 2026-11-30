@@ -229,6 +229,19 @@ class JobRunnerTest @Autowired constructor(
 	}
 
 	@Test
+	fun riskOnEveryStepNeverEndsDone() {
+		val handler = FakeHandler { hitRisk(); threeSteps(it) }
+		val runner = runner(handler)
+		val id = queue()
+
+		assertTrue(runner.runOnce())
+
+		assertEquals(JobStatus.STOPPED_RISK, load(id).status)
+		assertTrue(events.none { it.status == JobStatus.DONE }, "events ${events.map { it.status }}")
+		assertEquals(0, load(id).done)
+	}
+
+	@Test
 	fun resumeAfterStoppedRequeues() {
 		maxHits = 1
 		var hitting = true

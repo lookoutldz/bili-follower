@@ -7,16 +7,19 @@ import io.github.lookoutldz.bilifollower.enumeration.VideoSource
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import io.github.lookoutldz.bilifollower.service.SettingsService
 import io.github.lookoutldz.bilifollower.service.VideoPersister
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Walks the followings video feed page by page back to `now - lookbackDays`, storing videos and then flagging
- * followers that never appeared as quiet. Params: `{"lookbackDays": Int?}`. Each step is one request plus one short
+ * followers that never appeared as quiet. Bilibili only serves a limited history: when the feed runs out before the
+ * cutoff, only the span it covered (back to its oldest item) is used for quiet marking. Params: `{"lookbackDays": Int?}`. Each step is one request plus one short
  * transaction; the walk is never inside a transaction.
  */
 @Component
@@ -28,6 +31,8 @@ class SyncFeedHandler(
 	private val clock: Clock,
 ) : JobHandler {
 
+	private val log = LoggerFactory.getLogger(javaClass)
+
 	override val type = JobType.SYNC_FEED
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
@@ -38,7 +43,10 @@ class SyncFeedHandler(
 		val offset: String? = null,
 		val page: Int = 1,
 		val cutoff: Long = 0,
-		val seen: List<Long> = emptyList(),
+		/** mid → epoch second of the newest video seen so far. */
+		val latest: Map<Long, Long> = emptyMap(),
+		/** Epoch second of the oldest item (video or not) seen so far; null before any. */
+		val oldestSeen: Long? = null,
 		val videos: Int = 0,
 		val emptyPages: Int = 0,
 	)
@@ -64,32 +72,79 @@ class SyncFeedHandler(
 		val cutoff = Instant.ofEpochSecond(cursor.cutoff)
 
 		val page = feed.page(cursor.offset, cursor.page)
+		log.info(
+			"Job {} feed page {}: items={}, videos={}, has_more={}, next offset={}, oldest={}, newest={}",
+			ctx.jobId, cursor.page, page.itemCount, page.videos.size, page.hasMore,
+			if (page.offset.isNullOrBlank()) "none" else "present", day(page.oldestPubAt), day(page.newestPubAt),
+		)
 		persister.saveVideos(page.videos, VideoSource.FEED)
-		val seen = LinkedHashSet(cursor.seen).apply { addAll(page.videos.filter { !it.pubAt.isBefore(cutoff) }.map { it.mid }) }
+		val latest = LinkedHashMap(cursor.latest).apply {
+			for (v in page.videos) merge(v.mid, v.pubAt.epochSecond, ::maxOf)
+		}
+		val oldestSeen = listOfNotNull(cursor.oldestSeen, page.oldestPubAt?.epochSecond).minOrNull()
 		val done = page.videos.size
 		val total = cursor.videos + done
 
-		val reachedCutoff = page.oldestPubAt?.isBefore(cutoff) == true
-		if (!page.hasMore || reachedCutoff) {
+		val hasMore = page.hasMore ?: return failed(ctx, "动态流返回异常（缺少 has_more），已停止", done)
+		if (page.oldestPubAt?.isBefore(cutoff) == true) {
+			// The walk covered everything back to the cutoff.
 			// A feed without a single video says nothing about who is quiet (e.g. a broken or restricted feed).
-			if (total == 0) return StepOutcome.Finished("动态流中没有视频，未标记长期未更新的人", done)
+			if (total == 0) return finished(ctx, "cutoff reached, no videos", "动态流中没有视频，未标记长期未更新的人", done)
+			val seen = seenSince(latest, cutoff)
 			persister.markQuietSince(cutoff, seen)
-			return StepOutcome.Finished("已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）", done)
+			return finished(ctx, "cutoff reached", "已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）", done)
+		}
+		if (!hasMore) {
+			// Bilibili caps how far back the feed goes: only claim what the walk actually covered.
+			if (total == 0 || oldestSeen == null) {
+				return finished(ctx, "feed exhausted, no videos", "动态流中没有视频，未标记长期未更新的人", done)
+			}
+			val since = Instant.ofEpochSecond(oldestSeen)
+			val seen = seenSince(latest, since)
+			persister.markQuietSince(since, seen)
+			return finished(
+				ctx,
+				"feed exhausted at ${day(since)}",
+				"已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）。B 站动态流只能回溯到 ${day(since)}，更早的投稿需用「补全活跃度未知的人」查询",
+				done,
+			)
 		}
 		// hasMore without a usable next offset (or repeated empty pages) would re-request the same pages: stop, don't mark.
 		val empty = page.videos.isEmpty() && page.oldestPubAt == null
 		val emptyPages = if (empty) cursor.emptyPages + 1 else 0
 		if (page.offset.isNullOrBlank() || emptyPages >= 2) {
-			return StepOutcome.Finished("动态流分页异常，已提前结束", done)
+			return failed(ctx, "动态流分页异常，已提前结束", done)
 		}
+		val seenSoFar = seenSince(latest, cutoff).size
 		if (cursor.page >= MAX_PAGES) {
-			return StepOutcome.Finished("已获取 $total 个视频，已达到 $MAX_PAGES 页上限，未标记长期未更新的人", done)
+			return finished(
+				ctx, "page cap", "已获取 $total 个视频，已达到 $MAX_PAGES 页上限，未标记长期未更新的人", done,
+			)
 		}
-		val next = Cursor(page.offset, cursor.page + 1, cursor.cutoff, seen.toList(), total, emptyPages)
-		return StepOutcome.Progress(mapper.writeValueAsString(next), done, 0, "已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）")
+		val next = Cursor(page.offset, cursor.page + 1, cursor.cutoff, latest, oldestSeen, total, emptyPages)
+		return StepOutcome.Progress(mapper.writeValueAsString(next), done, 0, "已获取 $total 个视频（覆盖 $seenSoFar 位 UP 主）")
+	}
+
+	/** Mids with a video at or after [since]. */
+	private fun seenSince(latest: Map<Long, Long>, since: Instant): Set<Long> =
+		latest.filterValues { it >= since.epochSecond }.keys
+
+	private fun day(t: Instant?): String = t?.atZone(ZONE)?.toLocalDate()?.toString() ?: "-"
+
+	private fun finished(ctx: JobContext, reason: String, message: String, done: Int): StepOutcome {
+		log.info("Job {} feed walk finished: {}", ctx.jobId, reason)
+		return StepOutcome.Finished(message, done)
+	}
+
+	private fun failed(ctx: JobContext, message: String, done: Int): StepOutcome {
+		log.warn("Job {} feed walk stopped: anomaly ({})", ctx.jobId, message)
+		return StepOutcome.Failed(message, done)
 	}
 
 	private companion object {
 		const val MAX_PAGES = 200
+
+		/** Bilibili's time zone; dates shown to the user are in it. */
+		val ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 	}
 }

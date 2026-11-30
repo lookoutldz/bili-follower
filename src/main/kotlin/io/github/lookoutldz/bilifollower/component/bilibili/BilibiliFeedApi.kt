@@ -18,8 +18,15 @@ class BilibiliFeedApi(private val http: BilibiliHttp) {
 			FEED_TYPE,
 		)
 		val videos = data.items.mapNotNull(::toVideo)
-		val oldest = data.items.mapNotNull { it.modules?.author?.pubTs }.minOrNull()?.let(Instant::ofEpochSecond)
-		return FeedPage(videos, data.offset?.takeIf { it.isNotEmpty() }, data.hasMore, oldest)
+		val times = data.items.mapNotNull { it.modules?.author?.pubTs }
+		return FeedPage(
+			videos = videos,
+			offset = data.offset?.takeIf { it.isNotEmpty() },
+			hasMore = data.hasMore,
+			oldestPubAt = times.minOrNull()?.let(Instant::ofEpochSecond),
+			newestPubAt = times.maxOrNull()?.let(Instant::ofEpochSecond),
+			itemCount = data.items.size,
+		)
 	}
 
 	private fun toVideo(item: BiliFeedItem): FeedVideo? {
