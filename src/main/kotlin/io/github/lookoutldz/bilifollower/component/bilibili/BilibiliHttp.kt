@@ -1,0 +1,94 @@
+package io.github.lookoutldz.bilifollower.component.bilibili
+
+import io.github.lookoutldz.bilifollower.exception.BilibiliApiException
+import io.github.lookoutldz.bilifollower.exception.NotLoggedInException
+import io.github.lookoutldz.bilifollower.exception.RiskControlException
+import org.springframework.core.ParameterizedTypeReference
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.util.LinkedMultiValueMap
+import org.springframework.web.client.RestClient
+import java.net.URI
+import java.time.Clock
+
+/**
+ * Bilibili HTTP client. Every call, including response-code mapping, runs inside [BilibiliGate.execute] so that
+ * risk-control responses are seen by the gate. Cookie values are never logged.
+ */
+class BilibiliHttp(
+	restClientBuilder: RestClient.Builder,
+	private val gate: BilibiliGate,
+	private val credentials: CredentialStore,
+	private val wbiKeys: WbiKeyProvider,
+	private val clock: Clock,
+) {
+	private val client: RestClient = restClientBuilder
+		.defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT)
+		.defaultHeader(HttpHeaders.REFERER, "https://www.bilibili.com/")
+		.build()
+
+	fun <T> get(
+		url: String,
+		params: Map<String, Any?>,
+		type: ParameterizedTypeReference<BiliResponse<T>>,
+		exempt: Boolean = false,
+		wbi: Boolean = false,
+	): T = gate.execute(exempt) {
+		val query: Map<String, Any?> =
+			if (wbi) WbiSigner.sign(params, wbiKeys.mixinKey(), clock.instant().epochSecond) else params
+		val uri = URI.create(withQuery(url, query))
+		unwrap(
+			client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader())
+				.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } },
+		)
+	}
+
+	fun <T> postForm(
+		url: String,
+		form: Map<String, Any?>,
+		type: ParameterizedTypeReference<BiliResponse<T>>,
+	): T {
+		val csrf = credentials.csrf() ?: throw NotLoggedInException("Missing bili_jct cookie")
+		val body = LinkedMultiValueMap<String, String>()
+		for ((k, v) in form) if (v != null) body.add(k, v.toString())
+		body.set("csrf", csrf)
+		return gate.execute {
+			unwrap(
+				client.post().uri(URI.create(url)).header(HttpHeaders.COOKIE, cookieHeader())
+					.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+					.body(body)
+					.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } },
+			)
+		}
+	}
+
+	private fun cookieHeader(): String = credentials.cookies().entries.joinToString("; ") { "${it.key}=${it.value}" }
+
+	private fun withQuery(url: String, params: Map<String, Any?>): String {
+		val query = params.entries.filter { it.value != null }
+			.joinToString("&") { "${WbiSigner.encode(it.key)}=${WbiSigner.encode(it.value.toString())}" }
+		return if (query.isEmpty()) url else "$url${if ('?' in url) '&' else '?'}$query"
+	}
+
+	/** Maps HTTP status; the body is only parsed for 2xx responses. */
+	private fun <R> read(status: Int, body: () -> R?): R? = when {
+		status == 412 -> throw RiskControlException(412)
+		status !in 200..299 -> throw BilibiliApiException(status, "HTTP $status")
+		else -> body()
+	}
+
+	private fun <T> unwrap(response: BiliResponse<T>?): T {
+		if (response == null) throw BilibiliApiException(-1, "Empty response from Bilibili")
+		return when (response.code) {
+			0 -> @Suppress("UNCHECKED_CAST") (response.data as T) // callers declare T nullable when data may be absent
+			-101 -> throw NotLoggedInException()
+			-352, -412 -> throw RiskControlException(response.code)
+			else -> throw BilibiliApiException(response.code, response.message)
+		}
+	}
+
+	private companion object {
+		const val USER_AGENT =
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	}
+}

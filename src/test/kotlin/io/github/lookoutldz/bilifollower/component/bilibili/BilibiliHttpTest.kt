@@ -1,0 +1,153 @@
+package io.github.lookoutldz.bilifollower.component.bilibili
+
+import io.github.lookoutldz.bilifollower.config.GateProperties
+import io.github.lookoutldz.bilifollower.exception.BilibiliApiException
+import io.github.lookoutldz.bilifollower.exception.NotLoggedInException
+import io.github.lookoutldz.bilifollower.exception.RiskControlException
+import org.junit.jupiter.api.Test
+import org.springframework.core.ParameterizedTypeReference
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.match.MockRestRequestMatchers.content
+import org.springframework.test.web.client.match.MockRestRequestMatchers.header
+import org.springframework.test.web.client.match.MockRestRequestMatchers.method
+import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
+import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.web.client.RestClient
+import java.time.Clock
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class BilibiliHttpTest {
+
+	private class FakeCredentials(var cookies: Map<String, String>) : CredentialStore {
+		override fun cookies() = cookies
+		override fun save(cookies: Map<String, String>) {
+			this.cookies = cookies
+		}
+		override fun clear() {
+			cookies = emptyMap()
+		}
+		override fun csrf() = cookies["bili_jct"]
+	}
+
+	private data class Item(val name: String = "")
+
+	private val type = object : ParameterizedTypeReference<BiliResponse<Item>>() {}
+
+	private val builder = RestClient.builder()
+	private val server = MockRestServiceServer.bindTo(builder).build()
+	private val gate = BilibiliGate(Clock.systemUTC(), { }, GateProperties())
+	private val creds = FakeCredentials(mapOf("SESSDATA" to "abc", "bili_jct" to "tok"))
+	private val http = BilibiliHttp(builder, gate, creds, { "k".repeat(32) }, Clock.systemUTC())
+
+	private fun json(body: String) = withSuccess(body, MediaType.APPLICATION_JSON)
+
+	@Test
+	fun codeZeroReturnsDataAndSendsHeaders() {
+		server.expect(requestTo("https://api.bilibili.com/x/test?a=1"))
+			.andExpect(method(HttpMethod.GET))
+			.andExpect(header("Referer", "https://www.bilibili.com/"))
+			.andExpect(header("Cookie", "SESSDATA=abc; bili_jct=tok"))
+			.andRespond(json("""{"code":0,"message":"0","data":{"name":"x"}}"""))
+
+		val result = http.get("https://api.bilibili.com/x/test", mapOf("a" to 1, "skip" to null), type)
+
+		assertEquals(Item("x"), result)
+		server.verify()
+	}
+
+	@Test
+	fun notLoggedInCodeMapsToException() {
+		server.expect(requestTo("https://api.bilibili.com/x/test"))
+			.andRespond(json("""{"code":-101,"message":"not logged in"}"""))
+
+		assertFailsWith<NotLoggedInException> { http.get("https://api.bilibili.com/x/test", emptyMap(), type) }
+	}
+
+	@Test
+	fun riskCodeRaisesRiskControlAndCoolsGate() {
+		server.expect(requestTo("https://api.bilibili.com/x/test"))
+			.andRespond(json("""{"code":-352,"message":"risk"}"""))
+
+		val e = assertFailsWith<RiskControlException> { http.get("https://api.bilibili.com/x/test", emptyMap(), type) }
+
+		assertEquals(-352, e.code)
+		assertEquals(GateMode.COOLDOWN, gate.status().mode)
+	}
+
+	@Test
+	fun http412RaisesRiskControlAndCoolsGate() {
+		server.expect(requestTo("https://api.bilibili.com/x/test"))
+			.andRespond(withStatus(HttpStatus.PRECONDITION_FAILED).body("blocked"))
+
+		val e = assertFailsWith<RiskControlException> { http.get("https://api.bilibili.com/x/test", emptyMap(), type) }
+
+		assertEquals(412, e.code)
+		assertEquals(GateMode.COOLDOWN, gate.status().mode)
+	}
+
+	@Test
+	fun exemptRiskHitDoesNotCoolGate() {
+		server.expect(requestTo("https://api.bilibili.com/x/test"))
+			.andRespond(json("""{"code":-352,"message":"risk"}"""))
+
+		assertFailsWith<RiskControlException> {
+			http.get("https://api.bilibili.com/x/test", emptyMap(), type, exempt = true)
+		}
+
+		assertEquals(GateMode.OPEN, gate.status().mode)
+	}
+
+	@Test
+	fun otherCodesAndStatusesMapToApiException() {
+		server.expect(requestTo("https://api.bilibili.com/x/a"))
+			.andRespond(json("""{"code":22001,"message":"nope"}"""))
+		server.expect(requestTo("https://api.bilibili.com/x/b"))
+			.andRespond(withStatus(HttpStatus.BAD_GATEWAY).body("x"))
+
+		val a = assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/a", emptyMap(), type) }
+		val b = assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/b", emptyMap(), type) }
+
+		assertEquals(22001, a.code)
+		assertEquals("nope", a.message)
+		assertEquals(502, b.code)
+		assertEquals("HTTP 502", b.message)
+	}
+
+	@Test
+	fun wbiGetAddsSignature() {
+		server.expect(requestTo(org.hamcrest.Matchers.matchesPattern("https://api\\.bilibili\\.com/x/w\\?a=1&w_rid=[0-9a-f]{32}&wts=\\d+")))
+			.andRespond(json("""{"code":0,"message":"0","data":{"name":"w"}}"""))
+
+		assertEquals(Item("w"), http.get("https://api.bilibili.com/x/w", mapOf("a" to 1), type, wbi = true))
+		server.verify()
+	}
+
+	@Test
+	fun postFormAddsCsrf() {
+		server.expect(requestTo("https://api.bilibili.com/x/post"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Cookie", "SESSDATA=abc; bili_jct=tok"))
+			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
+			.andExpect(content().string(org.hamcrest.Matchers.allOf(
+				org.hamcrest.Matchers.containsString("fid=7"),
+				org.hamcrest.Matchers.containsString("csrf=tok"),
+			)))
+			.andRespond(json("""{"code":0,"message":"0","data":{"name":"p"}}"""))
+
+		assertEquals(Item("p"), http.postForm("https://api.bilibili.com/x/post", mapOf("fid" to 7), type))
+		server.verify()
+	}
+
+	@Test
+	fun postFormWithoutCsrfFailsWithoutNetwork() {
+		creds.cookies = mapOf("SESSDATA" to "abc")
+
+		assertFailsWith<NotLoggedInException> { http.postForm("https://api.bilibili.com/x/post", mapOf("fid" to 7), type) }
+		server.verify()
+	}
+}
