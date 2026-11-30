@@ -37,11 +37,20 @@ class BilibiliHttp(
 		type: ParameterizedTypeReference<BiliResponse<T>>,
 		exempt: Boolean = false,
 		wbi: Boolean = false,
-	): T = gate.execute(exempt) {
+	): T {
+		// The key provider may call nav through the gate, so it must run before this request takes the gate lock.
 		val query: Map<String, Any?> =
 			if (wbi) WbiSigner.sign(params, wbiKeys.mixinKey(), clock.instant().epochSecond) else params
+		return gate.execute(exempt) { getUnsigned(url, query, type) }
+	}
+
+	private fun <T> getUnsigned(
+		url: String,
+		query: Map<String, Any?>,
+		type: ParameterizedTypeReference<BiliResponse<T>>,
+	): T {
 		val uri = URI.create(withQuery(url, query))
-		requireData(
+		return requireData(
 			unwrap(
 				transport {
 					client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader())

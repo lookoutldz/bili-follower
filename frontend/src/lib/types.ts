@@ -31,6 +31,7 @@ export interface Follower {
   isPending: boolean
   followedAt: string | null
   lastUploadAt: string | null
+  quietSince: string | null
   tagIds: number[]
   recentVideos: VideoBrief[]
 }

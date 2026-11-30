@@ -72,8 +72,11 @@ class FollowerQueryService(
 
 	private fun inactiveMatches(f: Follower, months: Int?): Boolean {
 		if (months == null) return true
-		val last = f.lastUploadAt ?: return false
-		return last < clock.instant().atZone(ZoneOffset.UTC).minusMonths(months.toLong()).toInstant()
+		val threshold = clock.instant().atZone(ZoneOffset.UTC).minusMonths(months.toLong()).toInstant()
+		val last = f.lastUploadAt
+		val quiet = f.quietSince
+		// Known uploads decide; otherwise a confirmed-quiet person counts. Both null is "unknown" and never matches.
+		return if (last != null) last < threshold else quiet != null && quiet <= threshold
 	}
 
 	private fun textMatches(f: Follower, q: String?): Boolean {
@@ -87,7 +90,7 @@ class FollowerQueryService(
 		return when (sort) {
 			FollowerSort.FOLLOWED_DESC -> compareByDescending<Follower, Instant?>(nullsFirst()) { it.followedAt }
 			FollowerSort.FOLLOWED_ASC -> compareBy<Follower, Instant?>(nullsLast()) { it.followedAt }
-			FollowerSort.LAST_UPLOAD_DESC -> compareByDescending<Follower, Instant?>(nullsFirst()) { it.lastUploadAt }
+			FollowerSort.LAST_UPLOAD_DESC -> compareByDescending<Follower, Instant?>(nullsFirst()) { it.lastUploadAt ?: it.quietSince }
 			FollowerSort.NAME_ASC -> compareBy<Follower, String>(String.CASE_INSENSITIVE_ORDER) { it.uname }
 		}.then(byMid)
 	}
@@ -106,7 +109,7 @@ class FollowerQueryService(
 				mid = f.mid, uname = f.uname, face = f.face, sign = f.sign, officialDesc = f.officialDesc,
 				isMutual = f.isMutual, isDeactivated = f.isDeactivated,
 				isSpecial = GroupRules.SPECIAL_FOLLOW_ID in tags, isPending = f.mid in pendingMids,
-				followedAt = f.followedAt, lastUploadAt = f.lastUploadAt, tagIds = tags, recentVideos = recent,
+				followedAt = f.followedAt, lastUploadAt = f.lastUploadAt, quietSince = f.quietSince, tagIds = tags, recentVideos = recent,
 			)
 		}
 	}

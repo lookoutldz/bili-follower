@@ -49,6 +49,23 @@ class VideoPersister(
 	}
 
 	/**
+	 * Saves the result of checking one person's uploads (source UPLOADS) and records the check. With no videos the
+	 * person is confirmed quiet since `followedAt` (or the epoch when unknown); never later than an earlier value.
+	 * A mid that is not a local follower is ignored.
+	 */
+	@Transactional
+	fun saveUploads(mid: Long, uploads: List<FeedVideo>, checkedAt: Instant) {
+		val follower = followers.findById(mid).orElse(null) ?: return
+		saveVideos(uploads, VideoSource.UPLOADS)
+		follower.uploadsCheckedAt = checkedAt
+		if (uploads.isEmpty()) {
+			val quiet = follower.followedAt ?: Instant.EPOCH
+			val old = follower.quietSince
+			if (old == null || old.isAfter(quiet)) follower.quietSince = quiet
+		}
+	}
+
+	/**
 	 * After a complete feed walk back to [cutoff]: followers not in [seenMids] and without a known upload after
 	 * [cutoff] get `quietSince = min(old, cutoff)`.
 	 */

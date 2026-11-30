@@ -55,12 +55,12 @@ class FollowerQueryServiceTest @Autowired constructor(
 
 	private fun follower(
 		mid: Long, uname: String = "u$mid", sign: String = "", mutual: Boolean = false, deactivated: Boolean = false,
-		officialType: Int = -1, followedAt: Instant? = null, lastUploadAt: Instant? = null,
+		officialType: Int = -1, followedAt: Instant? = null, lastUploadAt: Instant? = null, quietSince: Instant? = null,
 	) = followers.save(
 		Follower(
 			mid = mid, uname = uname, face = "", sign = sign, officialDesc = null, officialType = officialType, vipStatus = 0,
 			isMutual = mutual, followedAt = followedAt, isDeactivated = deactivated, lastUploadAt = lastUploadAt,
-			uploadsCheckedAt = null, syncedAt = Instant.EPOCH, quietSince = null,
+			uploadsCheckedAt = null, syncedAt = Instant.EPOCH, quietSince = quietSince,
 		),
 	)
 
@@ -119,6 +119,30 @@ class FollowerQueryServiceTest @Autowired constructor(
 		follower(2, lastUploadAt = now.minus(10, ChronoUnit.DAYS))
 		follower(3, lastUploadAt = null)
 		assertEquals(listOf(1L), mids(FollowerQuery(inactiveMonths = 6)))
+	}
+
+	@Test
+	fun inactiveMonthsCountsConfirmedQuietPeople() {
+		follower(1, quietSince = now.minus(400, ChronoUnit.DAYS)) // quiet since long ago: inactive
+		follower(2, quietSince = now.minus(10, ChronoUnit.DAYS)) // quiet only recently: not inactive
+		follower(3) // unknown
+		follower(4, lastUploadAt = now.minus(10, ChronoUnit.DAYS), quietSince = now.minus(400, ChronoUnit.DAYS)) // uploads win
+		assertEquals(listOf(1L), mids(FollowerQuery(inactiveMonths = 6)))
+	}
+
+	@Test
+	fun lastUploadDescTreatsQuietSinceAsLastUpdateAndKeepsUnknownLast() {
+		follower(1)
+		follower(2, quietSince = now.minus(5, ChronoUnit.DAYS))
+		follower(3, lastUploadAt = now.minus(30, ChronoUnit.DAYS))
+		assertEquals(listOf(2L, 3L, 1L), mids(FollowerQuery(sort = FollowerSort.LAST_UPLOAD_DESC)))
+	}
+
+	@Test
+	fun cardsExposeQuietSince() {
+		val since = now.minus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS)
+		follower(1, quietSince = since)
+		assertEquals(since, service.get(1).quietSince)
 	}
 
 	@Test

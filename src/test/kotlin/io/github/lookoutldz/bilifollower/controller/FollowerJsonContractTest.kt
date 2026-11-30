@@ -35,7 +35,7 @@ class FollowerJsonContractTest @Autowired constructor(
 			Follower(
 				mid = 777, uname = "u", face = "", sign = "", officialDesc = "desc", officialType = 0, vipStatus = 0,
 				isMutual = true, followedAt = now, isDeactivated = false, lastUploadAt = now, uploadsCheckedAt = null,
-				syncedAt = now, quietSince = null,
+				syncedAt = now, quietSince = now,
 			),
 		)
 		videos.save(Video("BV1", 777, "t", "c", now, 10, VideoSource.entries.first()))
@@ -50,6 +50,7 @@ class FollowerJsonContractTest @Autowired constructor(
 			.andExpect(jsonPath("$.items[0].officialDesc").value("desc"))
 			.andExpect(jsonPath("$.items[0].followedAt").exists())
 			.andExpect(jsonPath("$.items[0].lastUploadAt").exists())
+			.andExpect(jsonPath("$.items[0].quietSince").exists())
 			.andExpect(jsonPath("$.items[0].tagIds").isArray)
 			.andExpect(jsonPath("$.items[0].recentVideos[0].bvid").value("BV1"))
 	}

@@ -33,12 +33,7 @@ class BilibiliFeedApi(private val http: BilibiliHttp) {
 		return FeedVideo(mid, bvid, archive.title, archive.cover, Instant.ofEpochSecond(pubTs), parseDuration(archive.durationText))
 	}
 
-	/** `"12:34"` or `"1:02:03"` to seconds; 0 when unparseable. */
-	internal fun parseDuration(text: String?): Int {
-		val parts = text?.trim()?.split(':')?.map { it.toIntOrNull() ?: return 0 } ?: return 0
-		if (parts.size !in 2..3 || parts.any { it < 0 }) return 0
-		return parts.fold(0) { acc, p -> acc * 60 + p }
-	}
+	internal fun parseDuration(text: String?): Int = DurationText.toSeconds(text)
 
 	private companion object {
 		const val FEED = "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all"

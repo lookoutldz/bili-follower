@@ -220,4 +220,29 @@ class BilibiliHttpTest {
 		assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/b", emptyMap(), type) }
 		assertEquals(GateStatus(GateMode.OPEN, null, 0), gate.status())
 	}
+
+	@Test
+	fun `a wbi get with an empty key cache does not deadlock on the gate`() {
+		val realGate = TestGates.gate(Clock.systemUTC())
+		val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+		try {
+			// The provider fetches keys through the gate from another thread, as nav would: it can only succeed
+			// if the signed request is not already holding the gate lock.
+			val keys = WbiKeyProvider {
+				pool.submit<String> { realGate.execute(exempt = true) { "k".repeat(32) } }.get(2, java.util.concurrent.TimeUnit.SECONDS)
+			}
+			val wbiHttp = BilibiliHttp(builder, realGate, creds, keys, Clock.systemUTC())
+			server.expect(requestTo(org.hamcrest.Matchers.allOf(
+				org.hamcrest.Matchers.containsString("w_rid="), org.hamcrest.Matchers.containsString("wts="),
+			))).andRespond(json("""{"code":0,"message":"0","data":{"name":"x"}}"""))
+
+			val result = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively<Item>(java.time.Duration.ofSeconds(2)) {
+				wbiHttp.get("https://api.bilibili.com/x/test", mapOf("a" to 1), type, wbi = true)
+			}
+
+			assertEquals(Item("x"), result)
+		} finally {
+			pool.shutdownNow()
+		}
+	}
 }

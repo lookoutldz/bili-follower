@@ -14,6 +14,7 @@ data class FollowerCardResponse(
 	val isPending: Boolean,
 	val followedAt: Instant?,
 	val lastUploadAt: Instant?,
+	val quietSince: Instant?,
 	val tagIds: List<Long>,
 	val recentVideos: List<VideoBrief>,
 )

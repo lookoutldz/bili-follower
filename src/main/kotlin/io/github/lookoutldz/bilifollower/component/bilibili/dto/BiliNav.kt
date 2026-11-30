@@ -9,4 +9,5 @@ data class BiliNav(
 	val mid: Long = 0,
 	val uname: String = "",
 	val face: String = "",
+	@param:JsonProperty("wbi_img") val wbiImg: BiliWbiImg? = null,
 )
