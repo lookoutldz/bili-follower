@@ -1,0 +1,14 @@
+# bili-follower
+
+Local tool for organizing Bilibili followings (grouping and cleanup). Kotlin + Spring Boot backend, Vue 3 frontend, packaged as a single jar.
+
+Design: `docs/superpowers/specs/2026-11-30-bili-follower-design.md`
+
+## Project Declarations
+
+### Breaking changes
+
+- Frontend: allowed
+- Backend: allowed
+- Database schema: allowed
+- Existing data: disposable
