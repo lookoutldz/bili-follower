@@ -50,10 +50,28 @@ const confirming = ref(false)
 
 const unfollowing = computed(() => live.unfinishedTypes.value.has('UNFOLLOW'))
 const cap = computed(() => settings.data.value?.relationWriteCap ?? null)
-const unfollowCount = computed(() => (cap.value === null ? items.value.length : Math.min(items.value.length, cap.value)))
+
+// 确认框打开时看到的清单就是要处理的人：按加入时间从早到晚（列表是从新到旧显示的），
+// 后端同样只保留仍在清单里的人、按加入时间先后取前 cap 人。一次请求最多 MAX_MIDS 个。
+const MAX_MIDS = 500
+const confirmedMids = ref<number[]>([])
+const listedCount = ref(0)
+const unfollowCount = computed(() =>
+  cap.value === null ? confirmedMids.value.length : Math.min(confirmedMids.value.length, cap.value),
+)
+const capped = computed(() => cap.value !== null && listedCount.value > cap.value)
+
+function openConfirm(): void {
+  listedCount.value = items.value.length
+  confirmedMids.value = items.value
+    .map((f) => f.mid)
+    .reverse()
+    .slice(0, MAX_MIDS)
+  confirming.value = true
+}
 
 function execute(pace: JobPace): Promise<Job> {
-  return api<Job>('/api/pending-unfollows:execute', { method: 'POST', body: { pace } })
+  return api<Job>('/api/pending-unfollows:execute', { method: 'POST', body: { pace, mids: confirmedMids.value } })
 }
 
 const gridStyle = {
@@ -90,7 +108,7 @@ const gridStyle = {
         size="lg"
         class="ml-auto rounded-xl px-3.5"
         :disabled="items.length === 0 || settings.isLoading.value"
-        @click="confirming = true"
+        @click="openConfirm"
       >
         <UserMinusIcon />
         执行取关
@@ -159,8 +177,10 @@ const gridStyle = {
       danger
     >
       将取关 <strong class="font-semibold text-foreground tabular-nums">{{ unfollowCount }}</strong> 人<template
-        v-if="cap !== null"
-        >（本次上限 <span class="tabular-nums">{{ cap }}</span> 人）</template
+        v-if="capped"
+        >（清单共 <span class="tabular-nums">{{ listedCount }}</span> 人，本次上限
+        <span class="tabular-nums">{{ cap }}</span> 人，将按加入时间先后处理前
+        <span class="tabular-nums">{{ cap }}</span> 人）</template
       >，此操作会立即修改你的 B 站账号，且无法撤销。
     </StartJobDialog>
   </div>

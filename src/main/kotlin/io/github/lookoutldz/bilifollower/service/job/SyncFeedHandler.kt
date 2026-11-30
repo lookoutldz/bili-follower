@@ -71,6 +71,8 @@ class SyncFeedHandler(
 
 		val reachedCutoff = page.oldestPubAt?.isBefore(cutoff) == true
 		if (!page.hasMore || reachedCutoff) {
+			// A feed without a single video says nothing about who is quiet (e.g. a broken or restricted feed).
+			if (total == 0) return StepOutcome.Finished("动态流中没有视频，未标记长期未更新的人", done)
 			persister.markQuietSince(cutoff, seen)
 			return StepOutcome.Finished("已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）", done)
 		}

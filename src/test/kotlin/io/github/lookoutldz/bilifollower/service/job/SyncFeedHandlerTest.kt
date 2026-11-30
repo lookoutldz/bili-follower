@@ -122,13 +122,14 @@ class SyncFeedHandlerTest @Autowired constructor(
 	}
 
 	@Test
-	fun `an empty feed finishes and marks everyone`() {
+	fun `an empty feed finishes without marking anyone`() {
 		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1"))).andRespond(json("feed_empty.json"))
 
 		val out = assertIs<StepOutcome.Finished>(handler.step(ctx(prepareLong().cursor)))
 
 		assertEquals(0, out.doneDelta)
-		assertNotNull(followers.findById(1001).get().quietSince)
+		assertEquals("动态流中没有视频，未标记长期未更新的人", out.message)
+		assertTrue(followers.findAll().all { it.quietSince == null })
 	}
 
 	@Test

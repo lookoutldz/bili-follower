@@ -75,6 +75,25 @@ class SettingsServiceTest @Autowired constructor(
 		assertFailsWith<BadRequestException> { service.update(AppSettings(normalPaceMinSeconds = 0)) }
 	}
 
+	@Test
+	fun safetyFloorsAndCeilingsAreEnforced() {
+		val service = service()
+		fun rejected(s: AppSettings) = assertFailsWith<BadRequestException> { service.update(s) }.message
+
+		assertEquals("请求间隔的最短时间不能少于 2 秒", rejected(AppSettings(normalPaceMinSeconds = 1)))
+		assertEquals("请求间隔的最短时间不能少于 2 秒", rejected(AppSettings(nightPaceMinSeconds = 1)))
+		assertEquals("首次冷却时长不能少于 10 分钟", rejected(AppSettings(cooldownBaseMinutes = 9)))
+		assertEquals("连续触发几次后停止必须在 1 到 10 之间", rejected(AppSettings(maxConsecutiveHits = 11)))
+		assertEquals(AppSettings(), service.get())
+
+		val edge = AppSettings(
+			normalPaceMinSeconds = 2, normalPaceMaxSeconds = 2, nightPaceMinSeconds = 2, nightPaceMaxSeconds = 2,
+			cooldownBaseMinutes = 10, maxConsecutiveHits = 10,
+		)
+		assertEquals(edge, service.update(edge))
+		assertEquals(AppSettings(maxConsecutiveHits = 1), service.update(AppSettings(maxConsecutiveHits = 1)))
+	}
+
 	companion object {
 		private val dataDir = Files.createTempDirectory("bili-follower-test")
 

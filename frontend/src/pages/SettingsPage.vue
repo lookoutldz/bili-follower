@@ -73,12 +73,12 @@ const sections: Section[] = [
   {
     id: 'pace',
     title: '请求节奏',
-    description: '后台任务每两次请求之间随机等待的秒数。间隔越长越不容易触发风控。',
+    description: '后台任务每两次请求之间随机等待的秒数，最短不少于 2 秒。间隔越长越不容易触发风控。',
     fields: [
-      { key: 'normalPaceMinSeconds', label: '正常节奏 · 最短', unit: '秒', min: 1 },
-      { key: 'normalPaceMaxSeconds', label: '正常节奏 · 最长', unit: '秒', min: 1 },
-      { key: 'nightPaceMinSeconds', label: '夜间慢速 · 最短', unit: '秒', min: 1 },
-      { key: 'nightPaceMaxSeconds', label: '夜间慢速 · 最长', unit: '秒', min: 1 },
+      { key: 'normalPaceMinSeconds', label: '正常节奏 · 最短', unit: '秒', min: 2 },
+      { key: 'normalPaceMaxSeconds', label: '正常节奏 · 最长', unit: '秒', min: 2 },
+      { key: 'nightPaceMinSeconds', label: '夜间慢速 · 最短', unit: '秒', min: 2 },
+      { key: 'nightPaceMaxSeconds', label: '夜间慢速 · 最长', unit: '秒', min: 2 },
     ],
     check: (d) =>
       d.normalPaceMinSeconds > d.normalPaceMaxSeconds
@@ -104,9 +104,9 @@ const sections: Section[] = [
     title: '风控冷却',
     description: '触发 B 站风控后暂停所有请求。连续触发时冷却时长翻倍，直到最长时长；达到停止次数后需要手动恢复。',
     fields: [
-      { key: 'cooldownBaseMinutes', label: '首次冷却', unit: '分钟', min: 1 },
-      { key: 'cooldownMaxMinutes', label: '最长冷却', unit: '分钟', min: 1 },
-      { key: 'maxConsecutiveHits', label: '连续触发几次后停止', unit: '次', min: 1 },
+      { key: 'cooldownBaseMinutes', label: '首次冷却', unit: '分钟', min: 10 },
+      { key: 'cooldownMaxMinutes', label: '最长冷却', unit: '分钟', min: 10 },
+      { key: 'maxConsecutiveHits', label: '连续触发几次后停止', unit: '次', min: 1, max: 10 },
     ],
     check: (d) => (d.cooldownBaseMinutes > d.cooldownMaxMinutes ? '首次冷却不能大于最长冷却' : null),
   },
