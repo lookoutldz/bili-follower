@@ -38,7 +38,16 @@ class BilibiliRelationApi(private val http: BilibiliHttp) {
 	fun copyUsers(fids: List<Long>, tagIds: List<Long>) =
 		http.postFormAction(TAGS_COPY_USERS, mapOf("fids" to fids.joinToString(","), "tagids" to tagIds.joinToString(",")))
 
+	/**
+	 * `modify`: [act] 1 follows and 2 unfollows [fid]. Business errors (such as "not following") surface as
+	 * BilibiliApiException.
+	 */
+	fun modify(fid: Long, act: Int) =
+		http.postFormAction(MODIFY, mapOf("fid" to fid, "act" to act, "re_src" to RE_SRC))
+
 	private companion object {
+		/** Request source marker sent with follow/unfollow; 11 is the value of the web "following list" page. */
+		const val RE_SRC = 11
 		const val BASE = "https://api.bilibili.com/x/relation"
 		const val TAGS = "$BASE/tags"
 		const val FOLLOWINGS = "$BASE/followings"
@@ -47,6 +56,7 @@ class BilibiliRelationApi(private val http: BilibiliHttp) {
 		const val TAG_DEL = "$BASE/tag/del"
 		const val TAGS_ADD_USERS = "$BASE/tags/addUsers"
 		const val TAGS_COPY_USERS = "$BASE/tags/copyUsers"
+		const val MODIFY = "$BASE/modify"
 		val TAGS_TYPE = object : ParameterizedTypeReference<BiliResponse<List<BiliTag>>>() {}
 		val FOLLOWINGS_TYPE = object : ParameterizedTypeReference<BiliResponse<BiliFollowingsPage>>() {}
 		val TAG_CREATED_TYPE = object : ParameterizedTypeReference<BiliResponse<BiliTagCreated>>() {}
