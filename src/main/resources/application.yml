@@ -13,6 +13,12 @@ spring:
     database-platform: org.hibernate.community.dialect.SQLiteDialect
     hibernate:
       ddl-auto: validate
+logging:
+  # The file itself is <data-dir>/logs/bili-follower.log (see LogFileEnvironmentPostProcessor).
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      total-size-cap: 50MB
 server:
   address: 127.0.0.1
   port: 8080
