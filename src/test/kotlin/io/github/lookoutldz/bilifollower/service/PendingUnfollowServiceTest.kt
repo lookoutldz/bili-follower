@@ -35,7 +35,7 @@ class PendingUnfollowServiceTest @Autowired constructor(
 		pending.deleteAll()
 		followers.deleteAllInBatch()
 		followers.saveAll((1L..3L).map {
-			Follower(it, "u$it", "", "", null, -1, 0, false, null, false, null, null, Instant.EPOCH)
+			Follower(it, "u$it", "", "", null, -1, 0, false, null, false, null, null, Instant.EPOCH, null)
 		})
 	}
 

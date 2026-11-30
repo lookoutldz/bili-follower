@@ -38,7 +38,7 @@ class SchemaTest @Autowired constructor(
 	private fun follower(mid: Long) = Follower(
 		mid = mid, uname = "u$mid", face = "f", sign = "s", officialDesc = null, officialType = -1,
 		vipStatus = 1, isMutual = true, followedAt = now, isDeactivated = false,
-		lastUploadAt = null, uploadsCheckedAt = null, syncedAt = now,
+		lastUploadAt = null, uploadsCheckedAt = null, syncedAt = now, quietSince = null,
 	)
 
 	@Test

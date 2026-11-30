@@ -73,7 +73,7 @@ class SyncPersister(
 		val target = current ?: Follower(
 			mid = f.mid, uname = "", face = "", sign = "", officialDesc = null, officialType = -1, vipStatus = 0,
 			isMutual = false, followedAt = null, isDeactivated = false, lastUploadAt = null,
-			uploadsCheckedAt = null, syncedAt = now,
+			uploadsCheckedAt = null, syncedAt = now, quietSince = null,
 		)
 		target.uname = f.uname
 		target.face = f.face

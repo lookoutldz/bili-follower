@@ -81,7 +81,7 @@ class SyncServiceTest @Autowired constructor(
 			Follower(
 				mid = 5, uname = "gone", face = "", sign = "", officialDesc = null, officialType = -1, vipStatus = 0,
 				isMutual = false, followedAt = null, isDeactivated = false, lastUploadAt = null,
-				uploadsCheckedAt = null, syncedAt = Instant.EPOCH,
+				uploadsCheckedAt = null, syncedAt = Instant.EPOCH, quietSince = null,
 			),
 		)
 		followerGroups.save(FollowerGroup(mid = 5, tagId = 999))

@@ -35,7 +35,7 @@ class FollowerJsonContractTest @Autowired constructor(
 			Follower(
 				mid = 777, uname = "u", face = "", sign = "", officialDesc = "desc", officialType = 0, vipStatus = 0,
 				isMutual = true, followedAt = now, isDeactivated = false, lastUploadAt = now, uploadsCheckedAt = null,
-				syncedAt = now,
+				syncedAt = now, quietSince = null,
 			),
 		)
 		videos.save(Video("BV1", 777, "t", "c", now, 10, VideoSource.entries.first()))

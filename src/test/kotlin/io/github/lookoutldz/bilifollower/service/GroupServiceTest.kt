@@ -73,7 +73,7 @@ class GroupServiceTest @Autowired constructor(
 	private fun follower(mid: Long, deactivated: Boolean = false) = Follower(
 		mid = mid, uname = "u$mid", face = "", sign = "", officialDesc = null, officialType = -1, vipStatus = 0,
 		isMutual = false, followedAt = null, isDeactivated = deactivated, lastUploadAt = null,
-		uploadsCheckedAt = null, syncedAt = Instant.EPOCH,
+		uploadsCheckedAt = null, syncedAt = Instant.EPOCH, quietSince = null,
 	)
 
 	private fun relate(mid: Long, vararg tags: Long) = followerGroups.saveAll(tags.map { FollowerGroup(mid, it) })

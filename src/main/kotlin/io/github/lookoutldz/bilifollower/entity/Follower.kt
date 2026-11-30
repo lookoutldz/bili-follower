@@ -23,4 +23,5 @@ class Follower(
 	var lastUploadAt: Instant?,
 	var uploadsCheckedAt: Instant?,
 	var syncedAt: Instant,
+	var quietSince: Instant?,
 )

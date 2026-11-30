@@ -60,7 +60,7 @@ class FollowerQueryServiceTest @Autowired constructor(
 		Follower(
 			mid = mid, uname = uname, face = "", sign = sign, officialDesc = null, officialType = officialType, vipStatus = 0,
 			isMutual = mutual, followedAt = followedAt, isDeactivated = deactivated, lastUploadAt = lastUploadAt,
-			uploadsCheckedAt = null, syncedAt = Instant.EPOCH,
+			uploadsCheckedAt = null, syncedAt = Instant.EPOCH, quietSince = null,
 		),
 	)
 
