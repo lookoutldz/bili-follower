@@ -75,10 +75,10 @@ class JobSchemaTest @Autowired constructor(
 		jobs.save(job(JobStatus.QUEUED, now.plusSeconds(10), JobType.UNFOLLOW))
 		val earliest = jobs.save(job(JobStatus.QUEUED, now, JobType.SYNC_FEED))
 		jobs.save(job(JobStatus.RUNNING, now.minusSeconds(100)))
-		assertEquals(earliest.id, jobs.findFirstByStatusOrderByCreatedAtAsc(JobStatus.QUEUED)?.id)
+		assertEquals(earliest.id, jobs.findFirstByStatusOrderByCreatedAtAscIdAsc(JobStatus.QUEUED)?.id)
 		assertEquals(2, jobs.findByStatusIn(listOf(JobStatus.QUEUED)).size)
-		assertEquals(3, jobs.findTop50ByOrderByCreatedAtDesc().size)
-		assertEquals(JobType.UNFOLLOW, jobs.findTop50ByOrderByCreatedAtDesc().first().type)
+		assertEquals(3, jobs.findTop50ByOrderByCreatedAtDescIdDesc().size)
+		assertEquals(JobType.UNFOLLOW, jobs.findTop50ByOrderByCreatedAtDescIdDesc().first().type)
 	}
 
 	@Test

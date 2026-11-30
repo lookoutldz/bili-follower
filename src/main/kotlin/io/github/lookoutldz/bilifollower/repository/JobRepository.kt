@@ -5,9 +5,9 @@ import io.github.lookoutldz.bilifollower.enumeration.JobStatus
 import org.springframework.data.jpa.repository.JpaRepository
 
 interface JobRepository : JpaRepository<Job, Long> {
-	fun findFirstByStatusOrderByCreatedAtAsc(status: JobStatus): Job?
+	fun findFirstByStatusOrderByCreatedAtAscIdAsc(status: JobStatus): Job?
 
 	fun findByStatusIn(statuses: Collection<JobStatus>): List<Job>
 
-	fun findTop50ByOrderByCreatedAtDesc(): List<Job>
+	fun findTop50ByOrderByCreatedAtDescIdDesc(): List<Job>
 }
