@@ -1,5 +1,7 @@
 package io.github.lookoutldz.bilifollower.exception
 
+import io.github.lookoutldz.bilifollower.component.bilibili.BilibiliGate
+import io.github.lookoutldz.bilifollower.config.GateProperties
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -11,7 +13,11 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
 import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlin.test.assertFailsWith
 
 class GlobalExceptionHandlerTest {
 
@@ -27,9 +33,20 @@ class GlobalExceptionHandlerTest {
 		@GetMapping("/required") fun required(@RequestParam x: Int): String = "ok$x"
 	}
 
+	private class MutableClock(var now: Instant) : Clock() {
+		override fun getZone() = ZoneOffset.UTC
+		override fun withZone(zone: java.time.ZoneId?): Clock = this
+		override fun instant(): Instant = now
+	}
+
+	private val clock = MutableClock(Instant.parse("2026-01-01T00:00:00Z"))
+	private val gate = BilibiliGate(clock, { }, GateProperties())
+
 	private val mvc: MockMvc = MockMvcBuilders.standaloneSetup(ThrowingController())
-		.setControllerAdvice(GlobalExceptionHandler())
+		.setControllerAdvice(GlobalExceptionHandler(ErrorResponses(gate)))
 		.build()
+
+	private fun riskHit() = assertFailsWith<RiskControlException> { gate.execute { throw RiskControlException(-352) } }
 
 	@Test
 	fun notLoggedIn() {
@@ -48,11 +65,34 @@ class GlobalExceptionHandlerTest {
 		mvc.perform(get("/stopped")).andExpect(status().isTooManyRequests)
 			.andExpect(jsonPath("$.code").value("RISK_COOLDOWN"))
 			.andExpect(jsonPath("$.retryAfterSeconds").doesNotExist())
+			.andExpect(jsonPath("$.message").value("已因风控停止：请等待数小时后重启应用再试"))
 	}
 
 	@Test
 	fun riskControl() {
 		mvc.perform(get("/risk")).andExpect(status().isTooManyRequests).andExpect(jsonPath("$.code").value("RISK_CONTROL"))
+	}
+
+	@Test
+	fun riskControlCarriesGateCooldownAfterHit() {
+		riskHit()
+
+		mvc.perform(get("/risk")).andExpect(status().isTooManyRequests)
+			.andExpect(jsonPath("$.code").value("RISK_CONTROL"))
+			.andExpect(jsonPath("$.retryAfterSeconds").value(3600))
+	}
+
+	@Test
+	fun riskControlWhenStoppedHasNoRetryAfterAndSaysRestart() {
+		repeat(GateProperties().maxConsecutiveHits) {
+			riskHit()
+			clock.now = clock.now.plus(Duration.ofHours(9))
+		}
+
+		mvc.perform(get("/risk")).andExpect(status().isTooManyRequests)
+			.andExpect(jsonPath("$.code").value("RISK_CONTROL"))
+			.andExpect(jsonPath("$.retryAfterSeconds").doesNotExist())
+			.andExpect(jsonPath("$.message").value("已因风控停止：请等待数小时后重启应用再试"))
 	}
 
 	@Test
@@ -72,7 +112,7 @@ class GlobalExceptionHandlerTest {
 	fun unknownErrorHidesDetails() {
 		mvc.perform(get("/boom")).andExpect(status().isInternalServerError)
 			.andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
-			.andExpect(jsonPath("$.message").value("Internal server error"))
+			.andExpect(jsonPath("$.message").value("服务器内部错误"))
 	}
 
 	@Test
@@ -82,6 +122,6 @@ class GlobalExceptionHandlerTest {
 				.contentType("application/json").content("{not json"),
 		).andExpect(status().isBadRequest)
 			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-			.andExpect(jsonPath("$.message").value("Request validation failed"))
+			.andExpect(jsonPath("$.message").value("请求参数不合法"))
 	}
 }

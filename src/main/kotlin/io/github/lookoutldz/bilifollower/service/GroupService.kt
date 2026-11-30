@@ -26,6 +26,7 @@ class GroupService(
 	private val followers: FollowerRepository,
 	private val pending: PendingUnfollowRepository,
 	private val persister: GroupPersister,
+	private val errors: ErrorResponses,
 ) {
 
 	fun list(): List<GroupResponse> {
@@ -117,7 +118,7 @@ class GroupService(
 				if (replace) relationApi.setUserTags(mids, tagIds.ifEmpty { listOf(DEFAULT_TAG_ID) })
 				else relationApi.copyUsers(mids, tagIds)
 			} catch (e: Exception) {
-				error = ErrorResponses.forBilibili(e) ?: throw e
+				error = errors.forBilibili(e) ?: throw e
 				failed += mids
 				continue
 			}
@@ -139,23 +140,23 @@ class GroupService(
 
 	private fun knownMids(mids: List<Long>): List<Long> {
 		val distinct = mids.distinct()
-		if (distinct.isEmpty()) throw BadRequestException("No followings given")
-		if (followers.findAllById(distinct).size != distinct.size) throw BadRequestException("Unknown following in request")
+		if (distinct.isEmpty()) throw BadRequestException("没有指定关注的人")
+		if (followers.findAllById(distinct).size != distinct.size) throw BadRequestException("请求中包含不在关注列表里的人")
 		return distinct
 	}
 
 	private fun customGroup(tagId: Long): FollowGroup {
-		if (tagId in SPECIAL_IDS) throw BadRequestException("Special groups cannot be changed this way")
-		return groups.findById(tagId).orElseThrow { BadRequestException("Unknown group") }
+		if (tagId in SPECIAL_IDS) throw BadRequestException("不能这样修改默认分组或特别关注")
+		return groups.findById(tagId).orElseThrow { BadRequestException("分组不存在") }
 	}
 
 	private fun validName(name: String, selfTagId: Long?): String {
 		val trimmed = name.trim()
 		if (trimmed.isEmpty() || trimmed.length > MAX_NAME_LENGTH) {
-			throw BadRequestException("Group name must be 1 to $MAX_NAME_LENGTH characters")
+			throw BadRequestException("分组名需为 1 到 $MAX_NAME_LENGTH 个字符")
 		}
 		val duplicate = groups.findAll().any { !it.isSpecial && it.tagId != selfTagId && it.name == trimmed }
-		if (duplicate) throw BadRequestException("A group with this name already exists")
+		if (duplicate) throw BadRequestException("已存在同名分组")
 		return trimmed
 	}
 

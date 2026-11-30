@@ -29,7 +29,7 @@ class PendingUnfollowService(
 	@Transactional
 	fun add(mids: List<Long>) {
 		val distinct = mids.distinct()
-		if (followers.findAllById(distinct).size != distinct.size) throw BadRequestException("Unknown follower in request")
+		if (followers.findAllById(distinct).size != distinct.size) throw BadRequestException("请求中包含不在关注列表里的人")
 		val existing = pending.findAllById(distinct).mapTo(HashSet()) { it.mid }
 		val now = clock.instant()
 		pending.saveAll(distinct.filter { it !in existing }.map { PendingUnfollow(it, now, null) })

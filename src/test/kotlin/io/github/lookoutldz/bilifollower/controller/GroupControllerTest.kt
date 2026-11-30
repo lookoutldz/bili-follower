@@ -48,6 +48,7 @@ class GroupControllerTest @Autowired constructor(private val mvc: MockMvc) {
 			post("/api/groups/0/members:move").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1")
 				.contentType(MediaType.APPLICATION_JSON).content("""{"mids":[1]}"""),
 		).andExpect(status().isBadRequest).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.message").value("不能这样修改默认分组或特别关注"))
 	}
 
 	companion object {

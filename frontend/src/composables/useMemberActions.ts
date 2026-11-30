@@ -2,19 +2,11 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { ref, type Ref } from 'vue'
 import { toast } from 'vue-sonner'
 
-import { api, ApiError } from '@/lib/api'
-import { chunk } from '@/lib/format'
-import { MAX_MIDS_PER_REQUEST, mergeResults, summarizeResult } from '@/lib/members'
-import type { ErrorBody, Group, GroupMembersResult } from '@/lib/types'
+import { api } from '@/lib/api'
+import { runBatches, summarizeResult } from '@/lib/members'
+import type { Group, GroupMembersResult } from '@/lib/types'
 
 type MemberOp = 'move' | 'add' | 'remove'
-
-function toErrorBody(error: unknown): ErrorBody {
-  if (error instanceof ApiError) {
-    return { code: error.code, message: error.message, retryAfterSeconds: error.retryAfterSeconds }
-  }
-  return { code: 'INTERNAL_ERROR', message: error instanceof Error ? error.message : '请求失败' }
-}
 
 /**
  * 分组成员与待取关的批量操作。超过 500 人时分批提交；某一批失败后停止，
@@ -35,29 +27,6 @@ export function useMemberActions(): {
         queryClient.invalidateQueries({ queryKey }),
       ),
     )
-  }
-
-  async function runBatches(
-    mids: number[],
-    send: (batch: number[]) => Promise<GroupMembersResult>,
-  ): Promise<GroupMembersResult> {
-    const batches = chunk(mids, MAX_MIDS_PER_REQUEST)
-    const results: GroupMembersResult[] = []
-    for (let i = 0; i < batches.length; i++) {
-      const rest = batches.slice(i + 1).flat()
-      try {
-        const result = await send(batches[i])
-        results.push(result)
-        if (result.error) {
-          results.push({ succeeded: [], failed: rest, error: null })
-          break
-        }
-      } catch (error) {
-        results.push({ succeeded: [], failed: [...batches[i], ...rest], error: toErrorBody(error) })
-        break
-      }
-    }
-    return mergeResults(results)
   }
 
   async function run(

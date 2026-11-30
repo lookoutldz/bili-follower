@@ -71,6 +71,12 @@ class BilibiliGate(
 		GateStatus(mode, cooldownUntil, consecutiveHits)
 	}
 
+	/** Time left in the current cooldown; null unless the gate is in COOLDOWN. */
+	fun cooldownRemaining(): Duration? = lock.withLock {
+		reopenIfCooldownExpired()
+		cooldownUntil?.let { Duration.between(clock.instant(), it) }
+	}
+
 	fun resumeManually() = lock.withLock {
 		mode = GateMode.OPEN
 		cooldownUntil = null

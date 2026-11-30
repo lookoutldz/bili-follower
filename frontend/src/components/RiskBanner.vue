@@ -19,7 +19,7 @@ const remaining = computed(() =>
 )
 
 const text = computed(() => {
-  if (stopped.value) return '已因风控停止，需要手动恢复'
+  if (stopped.value) return '已因风控停止：请等待数小时后重启应用再试'
   if (remaining.value > 0) return `${message.value}，${formatDuration(remaining.value)}后可重试`
   return message.value
 })
@@ -33,6 +33,7 @@ function formatDuration(seconds: number): string {
 
 function handle(error: ApiError): void {
   message.value = error.message || '触发了 B 站风控'
+  // RISK_COOLDOWN 没有冷却时间说明网关已停止；RISK_CONTROL 在网关停止时由后端给出同样的停止文案
   stopped.value = error.code === 'RISK_COOLDOWN' && error.retryAfterSeconds === undefined
   deadline.value =
     error.retryAfterSeconds === undefined ? null : Date.now() + error.retryAfterSeconds * 1000

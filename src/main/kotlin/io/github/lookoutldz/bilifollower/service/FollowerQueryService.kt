@@ -41,16 +41,16 @@ class FollowerQueryService(
 	}
 
 	fun get(mid: Long): FollowerCardResponse {
-		val follower = followers.findById(mid).orElseThrow { BadRequestException("Unknown follower") }
+		val follower = followers.findById(mid).orElseThrow { BadRequestException("关注不存在") }
 		val pendingMids = if (pending.existsById(mid)) setOf(mid) else emptySet()
 		return cards(listOf(follower), pendingMids, RECENT_VIDEOS_DETAIL).single()
 	}
 
 	private fun validate(query: FollowerQuery) {
-		if (query.page < 1) throw BadRequestException("page must be at least 1")
-		if (query.size !in 1..MAX_SIZE) throw BadRequestException("size must be between 1 and $MAX_SIZE")
-		if (query.scope == FollowerScope.GROUP && query.tagId == null) throw BadRequestException("tagId is required for scope GROUP")
-		if (query.inactiveMonths != null && query.inactiveMonths < 0) throw BadRequestException("inactiveMonths must not be negative")
+		if (query.page < 1) throw BadRequestException("page 不能小于 1")
+		if (query.size !in 1..MAX_SIZE) throw BadRequestException("size 需在 1 到 $MAX_SIZE 之间")
+		if (query.scope == FollowerScope.GROUP && query.tagId == null) throw BadRequestException("scope 为 GROUP 时必须指定 tagId")
+		if (query.inactiveMonths != null && query.inactiveMonths < 0) throw BadRequestException("inactiveMonths 不能为负数")
 	}
 
 	private class Context(val customMids: Set<Long>, val tagMembers: Set<Long>, val pendingMids: Set<Long>)

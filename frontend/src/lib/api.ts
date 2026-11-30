@@ -1,5 +1,7 @@
 import router from '@/router'
 
+import type { ErrorBody } from './types'
+
 export class ApiError extends Error {
   status: number
   code: string
@@ -27,6 +29,25 @@ const riskListeners = new Set<RiskListener>()
 export function onRiskError(listener: RiskListener): () => void {
   riskListeners.add(listener)
   return () => riskListeners.delete(listener)
+}
+
+const RISK_CODES = new Set(['RISK_COOLDOWN', 'RISK_CONTROL'])
+
+export function isRiskCode(code: string | undefined | null): boolean {
+  return !!code && RISK_CODES.has(code)
+}
+
+function notifyRisk(error: ApiError): void {
+  riskListeners.forEach((listener) => listener(error))
+}
+
+/**
+ * 把 200 响应体里携带的风控错误（如分组批量操作结果的 `error`）也转给风控提示。
+ * 不是风控错误时什么都不做。
+ */
+export function emitRiskError(body: ErrorBody): void {
+  if (!isRiskCode(body.code)) return
+  notifyRisk(new ApiError(429, body.code, body.message, body.retryAfterSeconds ?? undefined))
 }
 
 function buildUrl(path: string, query?: Record<string, unknown>): string {
@@ -73,9 +94,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     if (response.status === 401 && error.code === 'NOT_LOGGED_IN') {
       void router.push('/login')
     }
-    if (error.code === 'RISK_COOLDOWN' || error.code === 'RISK_CONTROL') {
-      riskListeners.forEach((listener) => listener(error))
-    }
+    if (isRiskCode(error.code)) notifyRisk(error)
     throw error
   }
 

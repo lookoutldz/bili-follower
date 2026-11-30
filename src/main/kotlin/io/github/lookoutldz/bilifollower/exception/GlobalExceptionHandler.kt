@@ -14,25 +14,25 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 
 @RestControllerAdvice
-class GlobalExceptionHandler {
+class GlobalExceptionHandler(private val errors: ErrorResponses) {
 
 	private val log = LoggerFactory.getLogger(javaClass)
 
 	@ExceptionHandler(NotLoggedInException::class)
-	fun notLoggedIn(e: NotLoggedInException) = respond(HttpStatus.UNAUTHORIZED, ErrorResponses.notLoggedIn())
+	fun notLoggedIn(e: NotLoggedInException) = respond(HttpStatus.UNAUTHORIZED, errors.notLoggedIn())
 
 	@ExceptionHandler(RiskCooldownException::class)
-	fun riskCooldown(e: RiskCooldownException) = respond(HttpStatus.TOO_MANY_REQUESTS, ErrorResponses.riskCooldown(e))
+	fun riskCooldown(e: RiskCooldownException) = respond(HttpStatus.TOO_MANY_REQUESTS, errors.riskCooldown(e))
 
 	@ExceptionHandler(RiskControlException::class)
-	fun riskControl(e: RiskControlException) = respond(HttpStatus.TOO_MANY_REQUESTS, ErrorResponses.riskControl(e))
+	fun riskControl(e: RiskControlException) = respond(HttpStatus.TOO_MANY_REQUESTS, errors.riskControl(e))
 
 	@ExceptionHandler(BilibiliApiException::class)
-	fun bilibiliApi(e: BilibiliApiException) = respond(HttpStatus.BAD_GATEWAY, ErrorResponses.bilibiliApi(e))
+	fun bilibiliApi(e: BilibiliApiException) = respond(HttpStatus.BAD_GATEWAY, errors.bilibiliApi(e))
 
 	@ExceptionHandler(BadRequestException::class)
 	fun badRequest(e: BadRequestException) =
-		respond(HttpStatus.BAD_REQUEST, ErrorResponse("VALIDATION_FAILED", e.message ?: "Bad request"))
+		respond(HttpStatus.BAD_REQUEST, ErrorResponse("VALIDATION_FAILED", e.message ?: "请求参数不合法"))
 
 	@ExceptionHandler(
 		MethodArgumentNotValidException::class,
@@ -43,7 +43,7 @@ class GlobalExceptionHandler {
 		HttpMessageNotReadableException::class,
 	)
 	fun validation(e: Exception) =
-		respond(HttpStatus.BAD_REQUEST, ErrorResponse("VALIDATION_FAILED", "Request validation failed"))
+		respond(HttpStatus.BAD_REQUEST, ErrorResponse("VALIDATION_FAILED", "请求参数不合法"))
 
 	@ExceptionHandler(Exception::class)
 	fun other(e: Exception): ResponseEntity<ErrorResponse> {
@@ -53,7 +53,7 @@ class GlobalExceptionHandler {
 			return respond(status, ErrorResponse(status.name, status.reasonPhrase))
 		}
 		log.error("Unhandled exception", e)
-		return respond(HttpStatus.INTERNAL_SERVER_ERROR, ErrorResponse("INTERNAL_ERROR", "Internal server error"))
+		return respond(HttpStatus.INTERNAL_SERVER_ERROR, ErrorResponse("INTERNAL_ERROR", "服务器内部错误"))
 	}
 
 	private fun respond(status: HttpStatus, body: ErrorResponse) = ResponseEntity.status(status).body(body)

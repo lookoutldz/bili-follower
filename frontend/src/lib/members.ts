@@ -1,5 +1,6 @@
-import { formatDuration } from './format'
-import type { GroupMembersResult } from './types'
+import { ApiError, emitRiskError, isRiskCode } from './api'
+import { chunk, formatDuration } from './format'
+import type { ErrorBody, GroupMembersResult } from './types'
 
 /** 后端单次请求最多接受的 mid 数量。 */
 export const MAX_MIDS_PER_REQUEST = 500
@@ -10,6 +11,41 @@ export function mergeResults(results: GroupMembersResult[]): GroupMembersResult 
     failed: results.flatMap((r) => r.failed),
     error: results.find((r) => r.error)?.error ?? null,
   }
+}
+
+function toErrorBody(error: unknown): ErrorBody {
+  if (error instanceof ApiError) {
+    return { code: error.code, message: error.message, retryAfterSeconds: error.retryAfterSeconds }
+  }
+  return { code: 'INTERNAL_ERROR', message: error instanceof Error ? error.message : '请求失败' }
+}
+
+/**
+ * 按 {@link MAX_MIDS_PER_REQUEST} 分批提交；某一批失败后停止，剩余的人都计为失败。
+ * 成功响应体里的风控错误同样会通知风控提示（请求抛出的风控错误已由 api 层通知）。
+ */
+export async function runBatches(
+  mids: number[],
+  send: (batch: number[]) => Promise<GroupMembersResult>,
+): Promise<GroupMembersResult> {
+  const batches = chunk(mids, MAX_MIDS_PER_REQUEST)
+  const results: GroupMembersResult[] = []
+  for (let i = 0; i < batches.length; i++) {
+    const rest = batches.slice(i + 1).flat()
+    try {
+      const result = await send(batches[i])
+      results.push(result)
+      if (result.error) {
+        if (isRiskCode(result.error.code)) emitRiskError(result.error)
+        results.push({ succeeded: [], failed: rest, error: null })
+        break
+      }
+    } catch (error) {
+      results.push({ succeeded: [], failed: [...batches[i], ...rest], error: toErrorBody(error) })
+      break
+    }
+  }
+  return mergeResults(results)
 }
 
 export interface ResultSummary {
@@ -26,7 +62,7 @@ export function summarizeResult(action: string, result: GroupMembersResult): Res
   const title = `${action}：成功 ${result.succeeded.length} 人，失败 ${result.failed.length} 人`
   const error = result.error
   if (!error) return { ok: false, title, description: undefined }
-  if (error.code === 'RISK_COOLDOWN' || error.code === 'RISK_CONTROL') {
+  if (isRiskCode(error.code)) {
     const wait = error.retryAfterSeconds
       ? `请等待 ${formatDuration(error.retryAfterSeconds)}后再试`
       : '请稍后再试'

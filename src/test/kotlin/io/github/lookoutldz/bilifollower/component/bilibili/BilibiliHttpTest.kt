@@ -117,7 +117,7 @@ class BilibiliHttpTest {
 		assertEquals(22001, a.code)
 		assertEquals("nope", a.message)
 		assertEquals(502, b.code)
-		assertEquals("HTTP 502", b.message)
+		assertEquals("B 站请求失败（HTTP 502）", b.message)
 	}
 
 	@Test
@@ -161,7 +161,7 @@ class BilibiliHttpTest {
 		val e = assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/test", emptyMap(), type) }
 
 		assertEquals(0, e.code)
-		assertEquals("Bilibili returned no data", e.message)
+		assertEquals("B 站没有返回数据", e.message)
 	}
 
 	@Test

@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { mergeResults, selectionAfterAction, summarizeResult } from './members'
+vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
+
+import { ApiError, onRiskError } from './api'
+import { mergeResults, runBatches, selectionAfterAction, summarizeResult } from './members'
 
 describe('mergeResults', () => {
   it('合并多批结果，保留第一个错误', () => {
@@ -78,5 +81,48 @@ describe('selectionAfterAction', () => {
     const next = selectionAfterAction(new Set([1, 2, 3]), [1], [])
 
     expect([...next].sort()).toEqual([1, 2, 3])
+  })
+})
+
+describe('runBatches', () => {
+  it('结果体里的风控错误也会通知风控提示', async () => {
+    const listener = vi.fn()
+    const unsubscribe = onRiskError(listener)
+    try {
+      const result = await runBatches([1, 2], async (batch) => ({
+        succeeded: [],
+        failed: batch,
+        error: { code: 'RISK_CONTROL', message: '触发了 B 站风控', retryAfterSeconds: 3600 },
+      }))
+
+      expect(result.failed).toEqual([1, 2])
+      expect(listener).toHaveBeenCalledTimes(1)
+      const error = listener.mock.calls[0][0] as ApiError
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.code).toBe('RISK_CONTROL')
+      expect(error.retryAfterSeconds).toBe(3600)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('非风控错误不通知风控提示，并停止后续批次', async () => {
+    const listener = vi.fn()
+    const unsubscribe = onRiskError(listener)
+    const send = vi.fn(async (batch: number[]) => ({
+      succeeded: [],
+      failed: batch,
+      error: { code: 'BILIBILI_ERROR', message: 'B 站返回错误' },
+    }))
+    try {
+      const mids = Array.from({ length: 501 }, (_, i) => i + 1)
+      const result = await runBatches(mids, send)
+
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(result.failed).toHaveLength(501)
+      expect(listener).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+    }
   })
 })

@@ -121,7 +121,7 @@ class BilibiliHttp(
 	/** Maps HTTP status; the body is only parsed for 2xx responses. */
 	private fun <R> read(status: Int, body: () -> R?): R? = when {
 		status == 412 -> throw RiskControlException(412)
-		status !in 200..299 -> throw BilibiliApiException(status, "HTTP $status")
+		status !in 200..299 -> throw BilibiliApiException(status, "B 站请求失败（HTTP $status）")
 		else -> body()
 	}
 
@@ -135,11 +135,11 @@ class BilibiliHttp(
 		return cookies
 	}
 
-	private fun <T> requireData(data: T?): T = data ?: throw BilibiliApiException(0, "Bilibili returned no data")
+	private fun <T> requireData(data: T?): T = data ?: throw BilibiliApiException(0, "B 站没有返回数据")
 
 	/** Maps the Bilibili code; returns `data`, which may be null. */
 	private fun <T> unwrap(response: BiliResponse<T>?): T? {
-		if (response == null) throw BilibiliApiException(-1, "Empty response from Bilibili")
+		if (response == null) throw BilibiliApiException(TRANSPORT_ERROR, "B 站返回了空响应")
 		return when (response.code) {
 			0 -> response.data
 			-101 -> throw NotLoggedInException()
