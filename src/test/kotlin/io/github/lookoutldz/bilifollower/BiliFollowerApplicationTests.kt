@@ -19,7 +19,7 @@ class BiliFollowerApplicationTests {
 		@JvmStatic
 		@DynamicPropertySource
 		fun properties(registry: DynamicPropertyRegistry) {
-			registry.add("spring.datasource.url") { "jdbc:sqlite:${dataDir.resolve("test.db")}" }
+			registry.add("bili-follower.data-dir") { dataDir.toString() }
 		}
 	}
 }
