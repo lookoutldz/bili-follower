@@ -19,28 +19,20 @@ class GlobalExceptionHandler {
 	private val log = LoggerFactory.getLogger(javaClass)
 
 	@ExceptionHandler(NotLoggedInException::class)
-	fun notLoggedIn(e: NotLoggedInException) =
-		respond(HttpStatus.UNAUTHORIZED, ErrorResponse("NOT_LOGGED_IN", "Not logged in to Bilibili"))
+	fun notLoggedIn(e: NotLoggedInException) = respond(HttpStatus.UNAUTHORIZED, ErrorResponses.notLoggedIn())
 
 	@ExceptionHandler(RiskCooldownException::class)
-	fun riskCooldown(e: RiskCooldownException): ResponseEntity<ErrorResponse> {
-		val remaining = e.remaining
-		val body = if (remaining == null) {
-			ErrorResponse("RISK_COOLDOWN", "Bilibili requests are stopped after repeated risk control; resume manually to continue")
-		} else {
-			val seconds = remaining.seconds.coerceAtLeast(0)
-			ErrorResponse("RISK_COOLDOWN", "Bilibili requests are cooling down after risk control", seconds)
-		}
-		return respond(HttpStatus.TOO_MANY_REQUESTS, body)
-	}
+	fun riskCooldown(e: RiskCooldownException) = respond(HttpStatus.TOO_MANY_REQUESTS, ErrorResponses.riskCooldown(e))
 
 	@ExceptionHandler(RiskControlException::class)
-	fun riskControl(e: RiskControlException) =
-		respond(HttpStatus.TOO_MANY_REQUESTS, ErrorResponse("RISK_CONTROL", "Bilibili risk control triggered (code ${e.code})"))
+	fun riskControl(e: RiskControlException) = respond(HttpStatus.TOO_MANY_REQUESTS, ErrorResponses.riskControl(e))
 
 	@ExceptionHandler(BilibiliApiException::class)
-	fun bilibiliApi(e: BilibiliApiException) =
-		respond(HttpStatus.BAD_GATEWAY, ErrorResponse("BILIBILI_ERROR", e.message ?: "Bilibili error"))
+	fun bilibiliApi(e: BilibiliApiException) = respond(HttpStatus.BAD_GATEWAY, ErrorResponses.bilibiliApi(e))
+
+	@ExceptionHandler(BadRequestException::class)
+	fun badRequest(e: BadRequestException) =
+		respond(HttpStatus.BAD_REQUEST, ErrorResponse("VALIDATION_FAILED", e.message ?: "Bad request"))
 
 	@ExceptionHandler(
 		MethodArgumentNotValidException::class,
