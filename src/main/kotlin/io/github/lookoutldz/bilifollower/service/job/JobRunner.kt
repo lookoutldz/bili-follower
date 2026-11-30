@@ -16,6 +16,7 @@ import io.github.lookoutldz.bilifollower.service.SettingsService
 import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.locks.ReentrantLock
 import java.util.random.RandomGenerator
 import kotlin.concurrent.withLock
@@ -27,8 +28,13 @@ import kotlin.concurrent.withLock
  *   COOLDOWN, so at most one job is active.
  * - Between steps it waits a random whole number of seconds in the job's pace range. Pause, cancel and shutdown end
  *   the wait at once; other wakes do not shorten it.
+ * - The first step of a newly claimed job waits out the rest of a pace interval since the runner's previous step, so
+ *   back-to-back jobs keep the pace too.
  * - Risk control → COOLDOWN with the cursor unchanged, polling the gate at most every [COOLDOWN_POLL] until it is
- *   OPEN (then one pace wait and the same step again) or STOPPED (→ STOPPED_RISK).
+ *   OPEN (then one pace wait and the same step again) or STOPPED (→ STOPPED_RISK). A risk-control error the gate did
+ *   not record (it is still OPEN) is recorded here, so a cooldown always applies before the retry.
+ * - A step that returns [StepOutcome.Failed] or throws anything unexpected (Errors included) fails the job; the
+ *   runner carries on with the next one. A [VirtualMachineError] is logged and rethrown.
  * - Transport failures (code -1) are retried after a pace wait; [MAX_TRANSPORT_FAILURES] in a row fail the job.
  *
  * Steps and gate calls never run inside a transaction or under [controlLock]; the runner's own writes are short
@@ -61,6 +67,9 @@ class JobRunner(
 	/** Set by [stop]; ends waits and makes the runner let go of its job. */
 	@Volatile
 	private var stopping = false
+
+	/** When the runner's last step ended; only touched by the runner thread. */
+	private var lastStepEnd: Instant? = null
 
 	private val lifecycleLock = ReentrantLock()
 	private var thread: Thread? = null // guarded by lifecycleLock
@@ -163,8 +172,9 @@ class JobRunner(
 		while (!stopping) {
 			val worked = try {
 				runOnce()
-			} catch (e: Exception) {
+			} catch (e: Throwable) {
 				log.error("Job runner error", e)
+				if (e is VirtualMachineError) throw e
 				waiter.await(ERROR_BACKOFF)
 				continue
 			}
@@ -192,18 +202,27 @@ class JobRunner(
 					}
 				}
 			}
-			if (paceFirst && !paceWait(job.pace)) continue
+			// The first step of a claim only waits out what is left of a pace since the previous job's last step.
+			val paced = if (paceFirst) paceWait(job.pace) else lastStepEnd?.let { paceWait(job.pace, since = it) } ?: true
+			if (!paced) continue
 			paceFirst = true
 			val outcome = try {
 				handler.step(JobContext(id, job.params, job.cursor))
-			} catch (e: Exception) {
-				if (stopping) {
+			} catch (e: Throwable) {
+				if (stopping && e !is VirtualMachineError) {
 					log.info("Step of job {} ended by shutdown: {}", id, e.toString())
 					return
 				}
 				when {
-					e is RiskControlException || (e is RiskCooldownException && e.remaining != null) -> {
+					e is RiskControlException -> {
+						// Normally recorded by the gate; one it missed must still start a cooldown, or the retry follows at once.
+						if (gate.status().mode == GateMode.OPEN) gate.recordRiskHit()
 						log.warn("Job {} hit risk control, cooling down", id)
+						job = save(id) { it.status = JobStatus.COOLDOWN }
+						continue
+					}
+					e is RiskCooldownException && e.remaining != null -> {
+						log.info("Job {}: 风控冷却中，等待", id)
 						job = save(id) { it.status = JobStatus.COOLDOWN }
 						continue
 					}
@@ -219,9 +238,12 @@ class JobRunner(
 					e is BadRequestException -> return fail(id, e.message ?: INTERNAL_ERROR)
 					else -> {
 						log.error("Job {} step failed", id, e)
+						if (e is VirtualMachineError) throw e
 						return fail(id, INTERNAL_ERROR)
 					}
 				}
+			} finally {
+				lastStepEnd = clock.instant()
 			}
 			transportFailures = 0
 			when (outcome) {
@@ -230,6 +252,13 @@ class JobRunner(
 					it.done += outcome.doneDelta
 					it.failed += outcome.failedDelta
 					outcome.message?.let { m -> it.message = m }
+				}
+				is StepOutcome.Failed -> return leave(id) {
+					it.status = JobStatus.FAILED
+					it.done += outcome.doneDelta
+					it.failed += outcome.failedDelta
+					it.message = outcome.message
+					it.finishedAt = clock.instant()
 				}
 				is StepOutcome.Finished -> return leave(id) {
 					it.status = JobStatus.DONE
@@ -291,14 +320,21 @@ class JobRunner(
 		return null
 	}
 
-	/** Waits the pace's random interval; false if interrupted by pause/cancel/shutdown. */
-	private fun paceWait(pace: Pace): Boolean {
+	/**
+	 * Waits the pace's random interval, less the time passed [since] (if given; nothing passed when null); true at
+	 * once if none is left. False if interrupted by pause/cancel/shutdown.
+	 */
+	private fun paceWait(pace: Pace, since: Instant? = null): Boolean {
 		val s = settings.get()
 		val (min, max) = when (pace) {
 			Pace.NORMAL -> s.normalPaceMinSeconds to s.normalPaceMaxSeconds
 			Pace.NIGHT -> s.nightPaceMinSeconds to s.nightPaceMaxSeconds
 		}
-		val total = Duration.ofSeconds(random.nextLong(min.toLong(), max.toLong() + 1))
+		val interval = Duration.ofSeconds(random.nextLong(min.toLong(), max.toLong() + 1))
+		// Capped by the interval, so a backwards wall-clock jump cannot lengthen the wait.
+		val elapsed = since?.let { Duration.between(it, clock.instant()) }?.coerceAtLeast(Duration.ZERO) ?: Duration.ZERO
+		val total = minOf(interval.minus(elapsed), interval)
+		if (total.isNegative || total.isZero) return !interrupting()
 		val deadline = clock.instant().plus(total)
 		var remaining = total
 		while (!interrupting()) {

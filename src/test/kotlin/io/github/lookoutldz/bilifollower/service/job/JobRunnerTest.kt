@@ -443,6 +443,112 @@ class JobRunnerTest @Autowired constructor(
 	}
 
 	@Test
+	fun riskControlTheGateMissedStillCoolsDownBeforeTheRetry() {
+		var thrown = false
+		val retriedAt = mutableListOf<Instant>()
+		val handler = FakeHandler { ctx ->
+			if (ctx.cursor == "1") {
+				if (!thrown) {
+					thrown = true
+					// As from an exempt call: the gate never saw it and stays OPEN.
+					throw RiskControlException(-352)
+				}
+				retriedAt += clock.instant()
+			}
+			threeSteps(ctx)
+		}
+		val runner = runner(handler)
+		val id = queue()
+
+		runner.runOnce()
+
+		assertEquals(JobStatus.DONE, load(id).status)
+		assertEquals(1, gate.status().consecutiveHits)
+		val cooldownEvent = events.single { it.status == JobStatus.COOLDOWN }
+		val until = assertNotNull(cooldownEvent.cooldownUntil)
+		assertTrue(retriedAt.single() >= until, "retried at ${retriedAt.single()} before cooldown end $until")
+		assertEquals(listOf(null, "1", "1", "2"), handler.cursors)
+	}
+
+	@Test
+	fun stepThrowingAnErrorFailsTheJobAndTheRunnerCarriesOn() {
+		var firstId = 0L
+		val handler = FakeHandler { ctx -> if (ctx.jobId == firstId) TODO("not written yet") else threeSteps(ctx) }
+		val runner = runner(handler)
+		firstId = queue(createdAt = start)
+		val secondId = queue(createdAt = start.plusSeconds(1))
+
+		assertTrue(runner.runOnce())
+
+		assertEquals(JobStatus.FAILED, load(firstId).status)
+		assertEquals("任务执行时发生内部错误", load(firstId).message)
+		assertNotNull(load(firstId).finishedAt)
+
+		assertTrue(runner.runOnce())
+		assertEquals(JobStatus.DONE, load(secondId).status)
+	}
+
+	@Test
+	fun failedOutcomeEndsTheJobFailedWithItsMessage() {
+		val handler = FakeHandler { ctx ->
+			if (ctx.cursor == "1") StepOutcome.Failed("连续 5 人失败，已停止：请求错误", failedDelta = 1) else threeSteps(ctx)
+		}
+		val runner = runner(handler)
+		val id = queue()
+
+		runner.runOnce()
+
+		val job = load(id)
+		assertEquals(JobStatus.FAILED, job.status)
+		assertEquals("连续 5 人失败，已停止：请求错误", job.message)
+		assertEquals(1, job.done)
+		assertEquals(1, job.failed)
+		assertNotNull(job.finishedAt)
+		assertEquals(JobStatus.FAILED, events.last().status)
+	}
+
+	@Test
+	fun nextJobWaitsAPaceAfterThePreviousJobsLastStep() {
+		val stepAt = mutableListOf<Instant>()
+		val handler = FakeHandler { ctx ->
+			stepAt += clock.instant()
+			threeSteps(ctx)
+		}
+		val runner = runner(handler)
+		queue(createdAt = start)
+		queue(createdAt = start.plusSeconds(1))
+
+		runner.runOnce()
+		val firstJobEnd = stepAt.last()
+		runner.runOnce()
+
+		val gap = Duration.between(firstJobEnd, stepAt[3])
+		assertTrue(gap >= Duration.ofSeconds(3), "second job started $gap after the first job's last step")
+		assertEquals(5, paceWaits(3..8).size)
+	}
+
+	@Test
+	fun nextJobWaitsOnlyTheRestOfThePace() {
+		val handler = FakeHandler { threeSteps(it) }
+		val runner = runner(handler)
+		queue(createdAt = start)
+		runner.runOnce()
+		waiter.waits.clear()
+
+		clock.now = clock.now.plusSeconds(2)
+		queue(createdAt = start.plusSeconds(1))
+		runner.runOnce()
+		val firstWait = waiter.waits.first()
+		assertTrue(firstWait.seconds in 1..6, "first wait $firstWait should be the pace less the 2 s already passed")
+
+		waiter.waits.clear()
+		clock.now = clock.now.plusSeconds(60)
+		queue(createdAt = start.plusSeconds(2))
+		runner.runOnce()
+		assertEquals(2, waiter.waits.size, "a pace has long passed: no wait before the first step")
+	}
+
+	@Test
 	fun jobWithoutHandlerFails() {
 		val runner = runner(FakeHandler { threeSteps(it) })
 		val id = queue(type = JobType.UNFOLLOW)

@@ -40,8 +40,19 @@ class BilibiliHttp(
 	): T {
 		// The key provider may call nav through the gate, so it must run before this request takes the gate lock.
 		val query: Map<String, Any?> =
-			if (wbi) WbiSigner.sign(params, wbiKeys.mixinKey(), clock.instant().epochSecond) else params
+			if (wbi) WbiSigner.sign(params, mixinKey(), clock.instant().epochSecond) else params
 		return gate.execute(exempt) { getUnsigned(url, query, type) }
+	}
+
+	/**
+	 * The WBI mixin key. Fetching it may call nav, which is exempt and never records hits itself; a risk-control
+	 * answer there is recorded on the gate here, so callers retrying the signed request still meet a cooldown.
+	 */
+	private fun mixinKey(): String = try {
+		wbiKeys.mixinKey()
+	} catch (e: RiskControlException) {
+		gate.recordRiskHit()
+		throw e
 	}
 
 	private fun <T> getUnsigned(

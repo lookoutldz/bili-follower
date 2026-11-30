@@ -105,6 +105,19 @@ class BilibiliHttpTest {
 	}
 
 	@Test
+	fun riskControlFromWbiKeyPrefetchCoolsGateWithoutSendingTheRequest() {
+		// The real provider fetches nav through the gate as an exempt call, which never records hits itself.
+		val keys = WbiKeyProvider { gate.execute(exempt = true) { throw RiskControlException(-352) } }
+		val wbiHttp = BilibiliHttp(builder, gate, creds, keys, Clock.systemUTC())
+
+		assertFailsWith<RiskControlException> { wbiHttp.get("https://api.bilibili.com/x/w", mapOf("a" to 1), type, wbi = true) }
+
+		assertEquals(GateMode.COOLDOWN, gate.status().mode)
+		assertEquals(1, gate.status().consecutiveHits)
+		server.verify()
+	}
+
+	@Test
 	fun otherCodesAndStatusesMapToApiException() {
 		server.expect(requestTo("https://api.bilibili.com/x/a"))
 			.andRespond(json("""{"code":22001,"message":"nope"}"""))

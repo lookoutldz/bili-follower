@@ -159,4 +159,34 @@ class BilibiliGateTest {
 
 		assertEquals(1, gate.status().consecutiveHits)
 	}
+
+	@Test
+	fun recordRiskHitCoolsAnOpenGateLikeARequestHit() {
+		val start = clock.instant()
+		gate.recordRiskHit()
+
+		assertEquals(GateStatus(GateMode.COOLDOWN, start.plus(Duration.ofHours(1)), 1), gate.status())
+		assertFailsWith<RiskCooldownException> { gate.execute { 1 } }
+	}
+
+	@Test
+	fun recordRiskHitDuringCooldownChangesNothing() {
+		hit()
+		val before = gate.status()
+
+		gate.recordRiskHit()
+
+		assertEquals(before, gate.status())
+	}
+
+	@Test
+	fun recordRiskHitRespectsStopThreshold() {
+		repeat(4) {
+			hit()
+			clock.advance(Duration.ofHours(9))
+		}
+		gate.recordRiskHit()
+
+		assertEquals(GateMode.STOPPED, gate.status().mode)
+	}
 }

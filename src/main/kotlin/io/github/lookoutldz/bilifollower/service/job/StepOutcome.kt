@@ -15,4 +15,11 @@ sealed interface StepOutcome {
 		val doneDelta: Int = 0,
 		val failedDelta: Int = 0,
 	) : StepOutcome
+
+	/** The job cannot go on (e.g. too many failures in a row): it ends FAILED with [message]; deltas as for [Finished]. */
+	data class Failed(
+		val message: String,
+		val doneDelta: Int = 0,
+		val failedDelta: Int = 0,
+	) : StepOutcome
 }

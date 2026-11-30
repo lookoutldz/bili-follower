@@ -89,6 +89,21 @@ class BilibiliGate(
 	/** Time left in the current cooldown; null unless the gate is in COOLDOWN. Does not wait for the lock. */
 	fun cooldownRemaining(): Duration? = effective(published.snapshot).cooldownUntil?.let { Duration.between(clock.instant(), it) }
 
+	/**
+	 * Records a risk-control hit seen outside [execute]'s non-exempt path (e.g. an exempt nav prefetch for WBI keys
+	 * answered with risk control), with the same accounting as a non-exempt hit: starts or extends the backoff, or
+	 * STOPs the gate at the threshold. Only applies while the gate is OPEN; in COOLDOWN or STOPPED a backoff already
+	 * holds, and nothing changes. Waits for an in-flight request, so it must not be called while holding the gate.
+	 */
+	fun recordRiskHit() {
+		// Read before locking, so a provider that touches the database never runs under the lock.
+		val tuning = tuning()
+		changing {
+			reopenIfCooldownExpired()
+			if (mode == GateMode.OPEN) registerHitLocked(tuning)
+		}
+	}
+
 	fun resumeManually() = changing {
 		mode = GateMode.OPEN
 		cooldownUntil = null
@@ -106,7 +121,7 @@ class BilibiliGate(
 		when (mode) {
 			GateMode.STOPPED -> throw RiskCooldownException(null)
 			GateMode.COOLDOWN -> throw RiskCooldownException(
-				// COOLDOWN always has cooldownUntil set (see recordRiskHit and restore).
+				// COOLDOWN always has cooldownUntil set (see registerHitLocked and restore).
 				Duration.between(clock.instant(), requireNotNull(cooldownUntil)),
 			)
 			GateMode.OPEN -> Unit
@@ -117,7 +132,7 @@ class BilibiliGate(
 			recordSuccess()
 			return result
 		} catch (e: RiskControlException) {
-			recordRiskHit(tuning)
+			registerHitLocked(tuning)
 			throw e
 		} finally {
 			lastCallEnd = clock.instant()
@@ -233,7 +248,7 @@ class BilibiliGate(
 		}
 	}
 
-	private fun recordRiskHit(tuning: GateTuning) {
+	private fun registerHitLocked(tuning: GateTuning) {
 		consecutiveHits++
 		consecutiveSuccesses = 0
 		if (consecutiveHits >= tuning.maxConsecutiveHits) {
