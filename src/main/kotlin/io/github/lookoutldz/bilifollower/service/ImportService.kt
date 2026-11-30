@@ -25,7 +25,9 @@ class ImportService(
 
 	fun preview(content: ByteArray): ImportPreviewResponse {
 		val entries = parse(content)
-		val followed = followers.findAllById(entries.map { it.mid }).mapTo(HashSet()) { it.mid }
+		// Chunked: SQLite limits the number of bind variables per statement.
+		val followed = entries.map { it.mid }.chunked(LOOKUP_BATCH)
+			.flatMapTo(HashSet()) { batch -> followers.findAllById(batch).map { it.mid } }
 		val items = entries.map { ImportPreviewItem(it.mid, it.uname, it.mid in followed) }
 		return ImportPreviewResponse(items, items.size, items.count { it.alreadyFollowing })
 	}
@@ -38,12 +40,14 @@ class ImportService(
 			throw unrecognized()
 		}
 		val entries = when {
-			root.isObject && root.get("format")?.stringValue()?.startsWith(ExportFile.FORMAT_PREFIX) == true ->
+			root.isObject && root.get("format")?.takeIf { it.isString }?.stringValue()?.startsWith(ExportFile.FORMAT_PREFIX) == true ->
 				elements(root.get("followings"), "mid", "uname")
 			root.isArray && root.all { it.isObject && it.has("UID") } -> elements(root, "UID", "用户名")
 			else -> throw unrecognized()
 		}
-		return entries.distinctBy { it.mid }
+		val distinct = entries.distinctBy { it.mid }
+		if (distinct.size > MAX_ENTRIES) throw BadRequestException("导入的人数过多（最多 $MAX_ENTRIES 人）")
+		return distinct
 	}
 
 	private fun elements(array: JsonNode?, midField: String, nameField: String): List<Entry> {
@@ -66,6 +70,11 @@ class ImportService(
 		}
 		if (value == null || value <= 0) throw BadRequestException("文件中包含无效的 UID")
 		return value
+	}
+
+	private companion object {
+		const val MAX_ENTRIES = 10_000
+		const val LOOKUP_BATCH = 500
 	}
 
 	private fun unrecognized() = BadRequestException("无法识别的文件格式")

@@ -66,10 +66,23 @@ class ImportServiceTest @Autowired constructor(
 
 	@Test
 	fun `unknown or invalid content is rejected`() {
-		for (bad in listOf("not json", """{"a":1}""", """[1,2]""", """[{"name":"x"}]""", "{\"format\":\"other/v1\",\"followings\":[]}", "")) {
+		for (bad in listOf("not json", """{"a":1}""", """[1,2]""", """[{"name":"x"}]""", "{\"format\":\"other/v1\",\"followings\":[]}", """{"format":123,"followings":[]}""", """{"format":null,"followings":[]}""", """{"format":[],"followings":[]}""", "")) {
 			val e = assertFailsWith<BadRequestException>(bad) { preview(bad) }
 			assertEquals("无法识别的文件格式", e.message)
 		}
+	}
+
+	@Test
+	fun `more than 10000 distinct uids are rejected, exactly 10000 are accepted and looked up in batches`() {
+		fun file(n: Int) = (1..n).joinToString(",", "[", "]") { """{"UID":$it}""" }
+
+		val r = preview(file(10_000))
+		assertEquals(10_000, r.total)
+		assertEquals(1, r.alreadyFollowing)
+		val e = assertFailsWith<BadRequestException> { preview(file(10_001)) }
+		assertEquals("导入的人数过多（最多 10000 人）", e.message)
+		// Duplicates do not count towards the limit.
+		assertEquals(1, preview((1..20_000).joinToString(",", "[", "]") { """{"UID":1}""" }).total)
 	}
 
 	@Test
