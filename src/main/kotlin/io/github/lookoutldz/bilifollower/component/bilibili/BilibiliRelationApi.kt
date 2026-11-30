@@ -13,12 +13,15 @@ class BilibiliRelationApi(private val http: BilibiliHttp) {
 
 	fun tags(): List<BiliTag> = http.get(TAGS, emptyMap(), TAGS_TYPE)
 
-	fun followings(vmid: Long, pn: Int, ps: Int = 50): List<BiliFollowing> =
+	fun followings(vmid: Long, pn: Int, ps: Int = 50): List<BiliFollowing> = followingsPage(vmid, pn, ps).list
+
+	/** One page including the reported `total`. */
+	fun followingsPage(vmid: Long, pn: Int, ps: Int = 50): BiliFollowingsPage =
 		http.get(
 			FOLLOWINGS,
 			mapOf("vmid" to vmid, "pn" to pn, "ps" to ps, "order" to "desc"),
 			FOLLOWINGS_TYPE,
-		).list
+		)
 
 	fun createTag(name: String): Long = http.postForm(TAG_CREATE, mapOf("tag" to name), TAG_CREATED_TYPE).tagid
 

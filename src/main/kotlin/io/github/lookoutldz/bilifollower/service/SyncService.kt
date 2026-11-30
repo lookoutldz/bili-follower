@@ -21,14 +21,17 @@ class SyncService(
 		// All network calls first; the database is only touched afterwards, in one transaction.
 		val tags = api.tags()
 		val followings = ArrayList<BiliFollowing>()
+		var total = 0
 		var page = 1
 		while (true) {
-			val batch = api.followings(vmid, page, PAGE_SIZE)
-			followings += batch
-			if (batch.size < PAGE_SIZE) break
+			val batch = api.followingsPage(vmid, page, PAGE_SIZE)
+			if (page == 1) total = batch.total
+			followings += batch.list
+			if (batch.list.size < PAGE_SIZE) break
 			page++
 		}
-		return persister.persist(tags, followings.distinctBy { it.mid })
+		val fetched = followings.distinctBy { it.mid }
+		return persister.persist(tags, fetched, complete = fetched.size >= total)
 	}
 
 	private companion object {

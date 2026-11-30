@@ -9,6 +9,7 @@ import io.github.lookoutldz.bilifollower.dto.QrStatusResponse
 import io.github.lookoutldz.bilifollower.exception.BilibiliApiException
 import io.github.lookoutldz.bilifollower.exception.NotLoggedInException
 import io.github.lookoutldz.bilifollower.repository.AccountRepository
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
 /**
@@ -21,6 +22,8 @@ class AuthService(
 	private val credentials: CredentialStore,
 	private val accounts: AccountRepository,
 ) {
+
+	private val log = LoggerFactory.getLogger(javaClass)
 
 	fun createQr(): QrCodeResponse {
 		val qr = api.generateQr()
@@ -58,15 +61,27 @@ class AuthService(
 		if (cookies["SESSDATA"].isNullOrEmpty() || cookies["bili_jct"].isNullOrEmpty()) {
 			throw BilibiliApiException(0, "Login confirmed but Bilibili sent no session cookies")
 		}
-		credentials.save(cookies)
-		val spi = api.spi()
-		credentials.save(cookies + mapOf("buvid3" to spi.b3, "buvid4" to spi.b4))
-		val nav = api.nav()
-		val account = accounts.findById(ACCOUNT_ID).orElseThrow { NotLoggedInException() }
-		account.mid = nav.mid
-		account.uname = nav.uname
-		account.face = nav.face
-		accounts.save(account)
+		// spi needs no session; it is best-effort and must not fail the login.
+		val buvid = try {
+			val spi = api.spi()
+			mapOf("buvid3" to spi.b3, "buvid4" to spi.b4)
+		} catch (e: RuntimeException) {
+			log.warn("Could not fetch buvid cookies: {}", e.javaClass.simpleName)
+			emptyMap()
+		}
+		credentials.save(cookies + buvid)
+		try {
+			val nav = api.nav()
+			if (!nav.isLogin || nav.mid <= 0) throw NotLoggedInException()
+			val account = accounts.findById(ACCOUNT_ID).orElseThrow { NotLoggedInException() }
+			account.mid = nav.mid
+			account.uname = nav.uname
+			account.face = nav.face
+			accounts.save(account)
+		} catch (e: Exception) {
+			credentials.clear()
+			throw e
+		}
 	}
 
 	private companion object {

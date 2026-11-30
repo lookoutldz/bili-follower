@@ -1,0 +1,90 @@
+{
+ "code": 0,
+ "message": "0",
+ "ttl": 1,
+ "data": {
+  "list": [
+   {
+    "mid": 1050,
+    "attribute": 6,
+    "mtime": 1700000050,
+    "tag": null,
+    "uname": "账号已注销",
+    "face": "https://i0.hdslb.com/50.jpg",
+    "sign": "sign50",
+    "official_verify": {
+     "type": -1,
+     "desc": ""
+    },
+    "vip": {
+     "vipStatus": 0
+    }
+   },
+   {
+    "mid": 1051,
+    "attribute": 2,
+    "mtime": 1700000051,
+    "tag": null,
+    "uname": "user51",
+    "face": "https://i0.hdslb.com/51.jpg",
+    "sign": "sign51",
+    "official_verify": {
+     "type": -1,
+     "desc": ""
+    },
+    "vip": {
+     "vipStatus": 1
+    }
+   },
+   {
+    "mid": 1052,
+    "attribute": 6,
+    "mtime": 1700000052,
+    "tag": null,
+    "uname": "user52",
+    "face": "https://i0.hdslb.com/52.jpg",
+    "sign": "sign52",
+    "official_verify": {
+     "type": -1,
+     "desc": ""
+    },
+    "vip": {
+     "vipStatus": 0
+    }
+   },
+   {
+    "mid": 1053,
+    "attribute": 2,
+    "mtime": 1700000053,
+    "tag": null,
+    "uname": "user53",
+    "face": "https://i0.hdslb.com/53.jpg",
+    "sign": "sign53",
+    "official_verify": {
+     "type": -1,
+     "desc": ""
+    },
+    "vip": {
+     "vipStatus": 1
+    }
+   },
+   {
+    "mid": 1054,
+    "attribute": 6,
+    "mtime": 1700000054,
+    "tag": null,
+    "uname": "user54",
+    "face": "https://i0.hdslb.com/54.jpg",
+    "sign": "sign54",
+    "official_verify": {
+     "type": -1,
+     "desc": ""
+    },
+    "vip": {
+     "vipStatus": 0
+    }
+   }
+  ],
+  "total": 60
+ }
+}

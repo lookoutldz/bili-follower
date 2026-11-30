@@ -28,16 +28,21 @@ class SyncPersister(
 ) {
 
 	@Transactional
-	fun persist(tags: List<BiliTag>, followings: List<BiliFollowing>): SyncResultResponse {
+	fun persist(tags: List<BiliTag>, followings: List<BiliFollowing>, complete: Boolean = true): SyncResultResponse {
 		val now = clock.instant()
 		val tagIds = tags.map { it.tagid }.toSet()
 		val remoteMids = followings.map { it.mid }.toSet()
 
 		val existing = followers.findAll().associateBy { it.mid }
-		val removedMids = existing.keys - remoteMids
+		val removedMids = if (complete) existing.keys - remoteMids else emptySet()
 
 		// Dependents first; foreign-key enforcement must not be relied upon.
-		followerGroups.deleteAllInBatch()
+		if (complete) {
+			followerGroups.deleteAllInBatch()
+		} else {
+			// Incomplete snapshot: rebuild relations only for fetched mids, drop relations of vanished groups.
+			followerGroups.deleteAllInBatch(followerGroups.findAll().filter { it.mid in remoteMids || it.tagId !in tagIds })
+		}
 		videos.deleteAllInBatch(videos.findAll().filter { it.mid in removedMids })
 		pendingUnfollows.deleteAllInBatch(pendingUnfollows.findAll().filter { it.mid in removedMids })
 		followers.deleteAllInBatch(removedMids.mapNotNull { existing[it] })
@@ -49,7 +54,7 @@ class SyncPersister(
 		followerGroups.saveAll(
 			followings.flatMap { f -> f.tag.orEmpty().distinct().filter { it in tagIds }.map { FollowerGroup(f.mid, it) } },
 		)
-		return SyncResultResponse(followings.size, tags.size, removedMids.size)
+		return SyncResultResponse(followings.size, tags.size, removedMids.size, !complete)
 	}
 
 	private fun toGroup(tag: BiliTag, current: FollowGroup?): FollowGroup {

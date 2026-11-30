@@ -146,6 +146,28 @@ class SyncServiceTest @Autowired constructor(
 	}
 
 	@Test
+	fun incompletePagingKeepsLocalData() {
+		seedStale()
+		server.expect(requestTo("https://api.bilibili.com/x/relation/tags")).andRespond(json("tags.json"))
+		server.expect(requestTo("https://api.bilibili.com/x/relation/followings?vmid=12345&pn=1&ps=50&order=desc"))
+			.andRespond(json("followings_page1.json"))
+		server.expect(requestTo("https://api.bilibili.com/x/relation/followings?vmid=12345&pn=2&ps=50&order=desc"))
+			.andRespond(json("followings_page2_short.json"))
+
+		val result = sync.syncFollowings()
+
+		assertTrue(result.incomplete)
+		assertEquals(0, result.removed)
+		assertEquals(55, result.followers)
+		assertTrue(followers.findById(5).isPresent)
+		assertEquals(1, videos.count())
+		assertEquals(1, pending.count())
+		assertEquals(56L, followers.count())
+		assertEquals(3, followerGroups.findByMidIn(listOf(1000L, 1001L)).size)
+		assertTrue(followerGroups.findByMidIn(listOf(5L)).isEmpty())
+	}
+
+	@Test
 	fun requiresAccount() {
 		store.clear()
 		assertFailsWith<NotLoggedInException> { sync.syncFollowings() }

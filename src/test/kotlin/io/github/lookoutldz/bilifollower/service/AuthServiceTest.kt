@@ -3,6 +3,7 @@ package io.github.lookoutldz.bilifollower.service
 import io.github.lookoutldz.bilifollower.component.bilibili.CredentialStore
 import io.github.lookoutldz.bilifollower.dto.QrState
 import io.github.lookoutldz.bilifollower.exception.BilibiliApiException
+import io.github.lookoutldz.bilifollower.exception.NotLoggedInException
 import io.github.lookoutldz.bilifollower.repository.AccountRepository
 import io.github.lookoutldz.bilifollower.support.Fixtures
 import io.github.lookoutldz.bilifollower.support.MockBilibiliConfig
@@ -18,6 +19,7 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withServerError
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import java.nio.file.Files
 import kotlin.test.assertEquals
@@ -96,6 +98,50 @@ class AuthServiceTest @Autowired constructor(
 		assertEquals("tester", account.uname)
 		assertEquals("https://i0.hdslb.com/face.jpg", account.face)
 		server.verify()
+	}
+
+	private fun confirmedWithCookies() = withSuccess(Fixtures.load("qrcode_poll_confirmed.json"), MediaType.APPLICATION_JSON)
+		.header(HttpHeaders.SET_COOKIE, "SESSDATA=sess; Path=/")
+		.header(HttpHeaders.SET_COOKIE, "bili_jct=jct123; Path=/")
+
+	@Test
+	fun navFailureClearsCredentials() {
+		server.expect(requestTo(pollUrl)).andRespond(confirmedWithCookies())
+		server.expect(requestTo("https://api.bilibili.com/x/frontend/finger/spi")).andRespond(json("spi.json"))
+		server.expect(requestTo("https://api.bilibili.com/x/web-interface/nav")).andRespond(withServerError())
+		assertFailsWith<BilibiliApiException> { auth.poll("KEY123") }
+		assertEquals(emptyMap(), store.cookies())
+		assertTrue(accounts.findById(1).isEmpty)
+	}
+
+	@Test
+	fun navNotLoggedInClearsCredentials() {
+		server.expect(requestTo(pollUrl)).andRespond(confirmedWithCookies())
+		server.expect(requestTo("https://api.bilibili.com/x/frontend/finger/spi")).andRespond(json("spi.json"))
+		server.expect(requestTo("https://api.bilibili.com/x/web-interface/nav")).andRespond(json("nav_not_logged_in.json"))
+		assertFailsWith<NotLoggedInException> { auth.poll("KEY123") }
+		assertEquals(emptyMap(), store.cookies())
+	}
+
+	@Test
+	fun navWithZeroMidClearsCredentials() {
+		server.expect(requestTo(pollUrl)).andRespond(confirmedWithCookies())
+		server.expect(requestTo("https://api.bilibili.com/x/frontend/finger/spi")).andRespond(json("spi.json"))
+		server.expect(requestTo("https://api.bilibili.com/x/web-interface/nav"))
+			.andRespond(withSuccess("""{"code":0,"data":{"isLogin":true,"mid":0,"uname":"","face":""}}""", MediaType.APPLICATION_JSON))
+		assertFailsWith<NotLoggedInException> { auth.poll("KEY123") }
+		assertEquals(emptyMap(), store.cookies())
+	}
+
+	@Test
+	fun spiFailureStillCompletesLogin() {
+		server.expect(requestTo(pollUrl)).andRespond(confirmedWithCookies())
+		server.expect(requestTo("https://api.bilibili.com/x/frontend/finger/spi")).andRespond(withServerError())
+		server.expect(requestTo("https://api.bilibili.com/x/web-interface/nav")).andRespond(json("nav.json"))
+		assertEquals(QrState.CONFIRMED, auth.poll("KEY123").state)
+		assertEquals("sess", store.cookies()["SESSDATA"])
+		assertNull(store.cookies()["buvid3"])
+		assertEquals(12345L, accounts.findById(1).get().mid)
 	}
 
 	@Test
