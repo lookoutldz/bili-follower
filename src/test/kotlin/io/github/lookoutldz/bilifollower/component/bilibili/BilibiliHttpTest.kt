@@ -14,9 +14,11 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withException
 import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
+import java.net.SocketTimeoutException
 import java.time.Clock
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -187,5 +189,35 @@ class BilibiliHttpTest {
 
 		assertFailsWith<RiskControlException> { http.postFormAction("https://api.bilibili.com/x/post", emptyMap()) }
 		assertEquals(GateMode.COOLDOWN, gate.status().mode)
+	}
+
+	@Test
+	fun ioFailureMapsToApiExceptionWithoutRiskHit() {
+		server.expect(requestTo("https://api.bilibili.com/x/test"))
+			.andRespond(withException(SocketTimeoutException("Read timed out")))
+
+		assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/test", emptyMap(), type) }
+		assertEquals(GateStatus(GateMode.OPEN, null, 0), gate.status())
+	}
+
+	@Test
+	fun postIoFailureMapsToApiException() {
+		server.expect(requestTo("https://api.bilibili.com/x/post"))
+			.andRespond(withException(SocketTimeoutException("connect timed out")))
+
+		assertFailsWith<BilibiliApiException> { http.postFormAction("https://api.bilibili.com/x/post", emptyMap()) }
+		assertEquals(GateMode.OPEN, gate.status().mode)
+	}
+
+	@Test
+	fun nonJsonSuccessBodyMapsToApiException() {
+		server.expect(requestTo("https://api.bilibili.com/x/a"))
+			.andRespond(withSuccess("<html>blocked</html>", MediaType.TEXT_HTML))
+		server.expect(requestTo("https://api.bilibili.com/x/b"))
+			.andRespond(json("not json"))
+
+		assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/a", emptyMap(), type) }
+		assertFailsWith<BilibiliApiException> { http.get("https://api.bilibili.com/x/b", emptyMap(), type) }
+		assertEquals(GateStatus(GateMode.OPEN, null, 0), gate.status())
 	}
 }

@@ -7,13 +7,17 @@ import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.util.LinkedMultiValueMap
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import java.net.URI
 import java.time.Clock
 
 /**
  * Bilibili HTTP client. Every call, including response-code mapping, runs inside [BilibiliGate.execute] so that
  * risk-control responses are seen by the gate. Cookie values are never logged.
+ * Transport failures (connect/read timeouts, IO errors) and unreadable 2xx bodies become [BilibiliApiException]:
+ * they are not risk hits and must not surface as internal errors.
  */
 class BilibiliHttp(
 	restClientBuilder: RestClient.Builder,
@@ -39,8 +43,10 @@ class BilibiliHttp(
 		val uri = URI.create(withQuery(url, query))
 		requireData(
 			unwrap(
-				client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader())
-					.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } },
+				transport {
+					client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader())
+						.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } }
+				},
 			),
 		)
 	}
@@ -55,9 +61,11 @@ class BilibiliHttp(
 		type: ParameterizedTypeReference<BiliResponse<T>>,
 	): Pair<T, Map<String, String>> = gate.execute(true) {
 		val uri = URI.create(withQuery(url, params))
-		client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader()).exchange { _, res ->
-			val body = read(res.statusCode.value()) { res.bodyTo(type) }
-			requireData(unwrap(body)) to parseSetCookies(res.headers[HttpHeaders.SET_COOKIE].orEmpty())
+		transport {
+			client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader()).exchange { _, res ->
+				val body = read(res.statusCode.value()) { res.bodyTo(type) }
+				requireData(unwrap(body)) to parseSetCookies(res.headers[HttpHeaders.SET_COOKIE].orEmpty())
+			}
 		}
 	}
 
@@ -83,12 +91,23 @@ class BilibiliHttp(
 		body.set("csrf", csrf)
 		return gate.execute {
 			unwrap(
-				client.post().uri(URI.create(url)).header(HttpHeaders.COOKIE, cookieHeader())
-					.contentType(MediaType.APPLICATION_FORM_URLENCODED)
-					.body(body)
-					.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } },
+				transport {
+					client.post().uri(URI.create(url)).header(HttpHeaders.COOKIE, cookieHeader())
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.body(body)
+						.exchange { _, res -> read(res.statusCode.value()) { res.bodyTo(type) } }
+				},
 			)
 		}
+	}
+
+	/** Runs one HTTP exchange, mapping client-side failures to [BilibiliApiException]. Our own exceptions pass through. */
+	private fun <R> transport(block: () -> R): R = try {
+		block()
+	} catch (e: ResourceAccessException) {
+		throw BilibiliApiException(TRANSPORT_ERROR, "连接 B 站失败或超时，请稍后再试", e)
+	} catch (e: RestClientException) {
+		throw BilibiliApiException(TRANSPORT_ERROR, "B 站返回了无法解析的响应", e)
 	}
 
 	private fun cookieHeader(): String = credentials.cookies().entries.joinToString("; ") { "${it.key}=${it.value}" }
@@ -130,6 +149,7 @@ class BilibiliHttp(
 	}
 
 	private companion object {
+		const val TRANSPORT_ERROR = -1
 		val ACTION_TYPE = object : ParameterizedTypeReference<BiliResponse<Any>>() {}
 		const val USER_AGENT =
 			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
