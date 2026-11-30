@@ -1,0 +1,58 @@
+/** 后端接口的 JSON 结构。 */
+
+export type GroupKind = 'ALL' | 'UNGROUPED' | 'CUSTOM' | 'SPECIAL_FOLLOW' | 'DEACTIVATED' | 'PENDING'
+
+export interface Group {
+  kind: GroupKind
+  tagId: number | null
+  name: string
+  count: number
+}
+
+export type FollowerScope = 'ALL' | 'UNGROUPED' | 'GROUP' | 'DEACTIVATED' | 'PENDING'
+export type FollowerSort = 'FOLLOWED_DESC' | 'FOLLOWED_ASC' | 'LAST_UPLOAD_DESC' | 'NAME_ASC'
+
+export interface VideoBrief {
+  bvid: string
+  title: string
+  cover: string
+  pubAt: string | null
+}
+
+export interface Follower {
+  mid: number
+  uname: string
+  face: string
+  sign: string
+  officialDesc: string | null
+  isMutual: boolean
+  isDeactivated: boolean
+  isSpecial: boolean
+  isPending: boolean
+  followedAt: string | null
+  lastUploadAt: string | null
+  tagIds: number[]
+  recentVideos: VideoBrief[]
+}
+
+export interface PageResponse<T> {
+  items: T[]
+  page: number
+  size: number
+  total: number
+}
+
+export interface ErrorBody {
+  code: string
+  message: string
+  retryAfterSeconds?: number | null
+}
+
+export interface GroupMembersResult {
+  succeeded: number[]
+  failed: number[]
+  error: ErrorBody | null
+}
+
+/** 特别关注的 tagId。 */
+export const SPECIAL_TAG_ID = -10

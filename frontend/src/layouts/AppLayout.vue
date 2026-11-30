@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { LayersIcon, SettingsIcon, UserMinusIcon } from '@lucide/vue'
-import { RouterLink, RouterView } from 'vue-router'
+import { computed } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import UserAvatar from '@/components/UserAvatar.vue'
 import { useMe } from '@/composables/useMe'
 import { cn } from '@/lib/utils'
 
 const { data: me } = useMe()
+const route = useRoute()
+// 整理页自己管理滚动区域和内边距
+const fullBleed = computed(() => route.meta.fullBleed === true)
 
 const nav = [
   { to: '/', label: '整理', icon: LayersIcon },
@@ -18,7 +22,7 @@ const nav = [
 <template>
   <div class="flex min-h-0 flex-1">
     <aside
-      class="sticky top-0 flex h-screen w-[76px] shrink-0 flex-col items-center gap-2 border-r bg-sidebar py-4"
+      class="flex h-full w-[76px] shrink-0 flex-col items-center gap-2 border-r bg-sidebar py-4"
     >
       <div
         class="mb-3 flex size-10 items-center justify-center rounded-2xl bg-primary text-base font-bold text-primary-foreground shadow-sm"
@@ -53,7 +57,7 @@ const nav = [
         <UserAvatar :face="me?.face" :name="me?.uname" />
       </RouterLink>
     </aside>
-    <main class="min-w-0 flex-1 p-8">
+    <main :class="cn('min-w-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto p-8')">
       <RouterView />
     </main>
   </div>

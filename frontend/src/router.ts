@@ -13,7 +13,7 @@ const router = createRouter({
       path: '/',
       component: AppLayout,
       children: [
-        { path: '', name: 'organize', component: OrganizePage },
+        { path: '', name: 'organize', component: OrganizePage, meta: { fullBleed: true } },
         { path: 'pending', name: 'pending', component: PendingPage },
         { path: 'settings', name: 'settings', component: SettingsPage },
       ],
