@@ -1,13 +1,11 @@
 package io.github.lookoutldz.bilifollower.controller
 
 import io.github.lookoutldz.bilifollower.repository.JobRepository
-import io.github.lookoutldz.bilifollower.support.TestJobHandlerConfig
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.context.annotation.Import
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -18,15 +16,16 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import kotlin.test.assertEquals
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(TestJobHandlerConfig::class)
 class JobControllerTest @Autowired constructor(
 	private val mvc: MockMvc,
 	private val jobs: JobRepository,
+	private val mapper: ObjectMapper,
 ) {
 
 	@BeforeEach
@@ -57,7 +56,7 @@ class JobControllerTest @Autowired constructor(
 			.andExpect(jsonPath("$.total").value(3))
 			.andExpect(jsonPath("$.done").value(0))
 			.andExpect(jsonPath("$.failed").value(0))
-			.andExpect(jsonPath("$.message").value(null as Any?))
+			.andExpect(jsonPath("$.message").value("准备关注 3 人"))
 			.andExpect(jsonPath("$.createdAt").isString)
 			.andExpect(jsonPath("$.startedAt").value(null as Any?))
 			.andExpect(jsonPath("$.finishedAt").value(null as Any?))
@@ -65,15 +64,15 @@ class JobControllerTest @Autowired constructor(
 
 		val stored = jobs.findAll().single()
 		assertEquals("""{"mids":[1,2,3]}""", stored.params)
-		assertEquals("0", stored.cursor)
+		assertEquals(listOf(1L, 2L, 3L), mapper.readTree(stored.cursor).get("mids").values().map { it.longValue() })
 	}
 
 	@Test
 	fun paceDefaultsToNormal() {
-		send("/api/jobs", """{"type":"FOLLOW_IMPORT","params":{"mids":[]}}""")
+		send("/api/jobs", """{"type":"FOLLOW_IMPORT","params":{"mids":[1]}}""")
 			.andExpect(status().isOk)
 			.andExpect(jsonPath("$.pace").value("NORMAL"))
-			.andExpect(jsonPath("$.total").value(0))
+			.andExpect(jsonPath("$.total").value(1))
 	}
 
 	@Test

@@ -13,6 +13,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 
@@ -47,6 +48,10 @@ class GlobalExceptionHandler(private val errors: ErrorResponses) {
 	)
 	fun validation(e: Exception) =
 		respond(HttpStatus.BAD_REQUEST, ErrorResponse("VALIDATION_FAILED", "请求参数不合法"))
+
+	@ExceptionHandler(MaxUploadSizeExceededException::class)
+	fun uploadTooLarge(e: MaxUploadSizeExceededException) =
+		respond(HttpStatus.BAD_REQUEST, ErrorResponse("VALIDATION_FAILED", "文件过大（最大 5 MB）"))
 
 	/** The client went away mid-stream (e.g. a closed SSE tab); nothing can be written, nothing is wrong. */
 	@ExceptionHandler(AsyncRequestNotUsableException::class)

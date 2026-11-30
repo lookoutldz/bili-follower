@@ -1,6 +1,10 @@
 spring:
   application:
     name: bili-follower
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   threads:
     virtual:
       enabled: true
@@ -12,3 +16,6 @@ spring:
 server:
   address: 127.0.0.1
   port: 8080
+  tomcat:
+    # Read the rest of an oversized upload instead of cutting the connection, so the browser sees the 400 response.
+    max-swallow-size: -1
