@@ -39,4 +39,11 @@ class PersonAttemptTest {
 		assertFailsWith<BilibiliApiException> { PersonAttempt.run(0, failing(code = -1)) }
 		assertFailsWith<RiskControlException> { PersonAttempt.run(0) { throw RiskControlException(-352) } }
 	}
+
+	@Test
+	fun describesTheOutcomeForTheLog() {
+		assertEquals("ok", PersonAttempt.run(0) {}.describe())
+		assertEquals("skip", PersonAttempt.SKIPPED.describe())
+		assertEquals("failed code=22009", PersonAttempt.run(0, failing()).describe())
+	}
 }

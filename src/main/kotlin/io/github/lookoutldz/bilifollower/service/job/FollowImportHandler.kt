@@ -7,6 +7,7 @@ import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import io.github.lookoutldz.bilifollower.exception.BilibiliApiException
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
 import io.github.lookoutldz.bilifollower.service.SettingsService
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
@@ -25,6 +26,8 @@ class FollowImportHandler(
 	private val settings: SettingsService,
 	private val mapper: ObjectMapper,
 ) : JobHandler {
+
+	private val log = LoggerFactory.getLogger(javaClass)
 
 	override val type = JobType.FOLLOW_IMPORT
 
@@ -71,6 +74,7 @@ class FollowImportHandler(
 		// Other codes only fail this person, unless too many fail in a row.
 		val requested = !followers.existsById(mid)
 		val attempt = if (requested) PersonAttempt.run(cursor.consecutiveFailures) { follow(mid) } else PersonAttempt.SKIPPED
+		log.info("Job {} follow mid={}: {}", ctx.jobId, mid, attempt.describe())
 		attempt.stopMessage?.let { return StepOutcome.Failed(it, failedDelta = 1) }
 		val followed = if (requested && attempt.succeeded) 1 else 0
 		val failed = if (attempt.succeeded) 0 else 1

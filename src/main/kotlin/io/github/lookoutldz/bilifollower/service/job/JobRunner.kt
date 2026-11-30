@@ -108,7 +108,7 @@ class JobRunner(
 				if (requested == null) requested = JobStatus.PAUSED
 				job
 			}
-			job.status == JobStatus.QUEUED || job.status.isActive -> persister.update(id) { it.status = JobStatus.PAUSED }
+			job.status == JobStatus.QUEUED || job.status.isActive -> transition(id) { it.status = JobStatus.PAUSED }
 			else -> throw BadRequestException("当前状态不能暂停")
 		}
 	}
@@ -121,10 +121,10 @@ class JobRunner(
 				requested = null
 				job
 			}
-			job.status == JobStatus.PAUSED -> persister.update(id) { it.status = JobStatus.QUEUED }
+			job.status == JobStatus.PAUSED -> transition(id) { it.status = JobStatus.QUEUED }
 			job.status == JobStatus.STOPPED_RISK -> {
 				if (gate.status().mode == GateMode.STOPPED) throw BadRequestException("请先在风控提示中点「恢复」，再继续任务")
-				persister.update(id) { it.status = JobStatus.QUEUED }
+				transition(id) { it.status = JobStatus.QUEUED }
 			}
 			else -> throw BadRequestException("当前状态不能继续")
 		}
@@ -139,7 +139,7 @@ class JobRunner(
 				job
 			}
 			job.status.isTerminal -> throw BadRequestException("任务已结束")
-			else -> persister.update(id) {
+			else -> transition(id) {
 				it.status = JobStatus.CANCELLED
 				it.finishedAt = clock.instant()
 			}
@@ -156,6 +156,10 @@ class JobRunner(
 				requested = null
 			}
 		} ?: return false
+		log.info(
+			"Job {} ({}) claimed: status={}, done={}, failed={}, message={}",
+			job.id, job.type, job.status, job.done, job.failed, job.message,
+		)
 		try {
 			emit(job)
 			work(job)
@@ -217,25 +221,35 @@ class JobRunner(
 					e is RiskControlException -> {
 						// Normally recorded by the gate; one it missed must still start a cooldown, or the retry follows at once.
 						if (gate.status().mode == GateMode.OPEN) gate.recordRiskHit()
-						log.warn("Job {} hit risk control, cooling down", id)
+						val gateNow = gate.status()
+						log.warn(
+							"Job {} hit risk control: code={}, gate={}, cooldownUntil={}",
+							id, e.code, gateNow.mode, gateNow.cooldownUntil,
+						)
 						job = save(id) { it.status = JobStatus.COOLDOWN }
 						continue
 					}
 					e is RiskCooldownException && e.remaining != null -> {
-						log.info("Job {}: 风控冷却中，等待", id)
+						log.info("Job {} refused by the gate (cooling down): remaining={}, cooldownUntil={}", id, e.remaining, gate.status().cooldownUntil)
 						job = save(id) { it.status = JobStatus.COOLDOWN }
 						continue
 					}
-					e is RiskCooldownException -> return leave(id) { it.status = JobStatus.STOPPED_RISK }
-					e is NotLoggedInException -> return fail(id, "登录已失效，请重新登录")
+					e is RiskCooldownException -> {
+						log.warn("Job {} refused by the gate: Bilibili requests are stopped", id)
+						return leave(id) { it.status = JobStatus.STOPPED_RISK }
+					}
+					e is NotLoggedInException -> return fail(id, "登录已失效，请重新登录", cause = e)
 					e is BilibiliApiException && e.code == TRANSPORT_ERROR -> {
 						transportFailures++
-						log.warn("Job {} step failed to reach Bilibili ({}/{})", id, transportFailures, MAX_TRANSPORT_FAILURES)
-						if (transportFailures >= MAX_TRANSPORT_FAILURES) return fail(id, "网络请求多次失败")
+						log.warn(
+							"Job {} step failed to reach Bilibili ({}/{}), will retry: {}",
+							id, transportFailures, MAX_TRANSPORT_FAILURES, e.message,
+						)
+						if (transportFailures >= MAX_TRANSPORT_FAILURES) return fail(id, "网络请求多次失败", cause = e)
 						continue
 					}
-					e is BilibiliApiException -> return fail(id, e.message ?: "B 站返回错误", failedDelta = 1)
-					e is BadRequestException -> return fail(id, e.message ?: INTERNAL_ERROR)
+					e is BilibiliApiException -> return fail(id, e.message ?: "B 站返回错误", failedDelta = 1, cause = e)
+					e is BadRequestException -> return fail(id, e.message ?: INTERNAL_ERROR, cause = e)
 					else -> {
 						log.error("Job {} step failed", id, e)
 						if (e is VirtualMachineError) throw e
@@ -281,7 +295,12 @@ class JobRunner(
 		return true
 	}
 
-	private fun fail(id: Long, message: String, failedDelta: Int = 0) = leave(id) {
+	private fun fail(id: Long, message: String, failedDelta: Int = 0, cause: Throwable? = null) {
+		if (cause != null) log.warn("Job {} failed by {}: {}", id, cause.javaClass.name, cause.message)
+		leave(id) { failJob(it, message, failedDelta) }
+	}
+
+	private fun failJob(it: Job, message: String, failedDelta: Int) {
 		it.status = JobStatus.FAILED
 		it.message = message
 		it.failed += failedDelta
@@ -291,7 +310,7 @@ class JobRunner(
 	/** Moves the current job out of RUNNING/COOLDOWN and releases it atomically; a pending cancel still wins. */
 	private fun leave(id: Long, change: (Job) -> Unit) {
 		val job = controlLock.withLock {
-			val updated = persister.update(id) {
+			val updated = transition(id) {
 				change(it)
 				if (requested == JobStatus.CANCELLED && !it.status.isTerminal) {
 					it.status = JobStatus.CANCELLED
@@ -305,7 +324,23 @@ class JobRunner(
 		emit(job)
 	}
 
-	private fun save(id: Long, change: (Job) -> Unit): Job = persister.update(id, change).also(::emit)
+	private fun save(id: Long, change: (Job) -> Unit): Job = transition(id, change).also(::emit)
+
+	/** Updates the job and logs a status change, if any. */
+	private fun transition(id: Long, change: (Job) -> Unit): Job {
+		var from: JobStatus? = null
+		val job = persister.update(id) {
+			from = it.status
+			change(it)
+		}
+		if (from != job.status) {
+			log.info(
+				"Job {} ({}): {} -> {}, done={}, failed={}, message={}",
+				id, job.type, from, job.status, job.done, job.failed, job.message,
+			)
+		}
+		return job
+	}
 
 	private fun interrupting() = stopping || requested != null
 

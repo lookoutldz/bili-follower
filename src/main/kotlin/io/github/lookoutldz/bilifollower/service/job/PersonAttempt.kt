@@ -14,13 +14,24 @@ data class PersonAttempt(
 	val consecutiveFailures: Int,
 	/** Set when this failure reached [LIMIT]: the job must end FAILED with this message. */
 	val stopMessage: String?,
+	/** Business code of the failure; null when it succeeded or was skipped. */
+	val failureCode: Int? = null,
+	/** True for [SKIPPED]: no request was sent. */
+	val skipped: Boolean = false,
 ) {
+	/** For the log: `ok`, `skip` or `failed code=<code>`. */
+	fun describe(): String = when {
+		skipped -> "skip"
+		succeeded -> "ok"
+		else -> "failed code=$failureCode"
+	}
+
 	companion object {
 		const val LIMIT = 5
 		private const val TRANSPORT_ERROR = -1
 
 		/** A person skipped without a request; resets the run of failures. */
-		val SKIPPED = PersonAttempt(succeeded = true, consecutiveFailures = 0, stopMessage = null)
+		val SKIPPED = PersonAttempt(succeeded = true, consecutiveFailures = 0, stopMessage = null, skipped = true)
 
 		/**
 		 * Runs [action] for one person, after [previousFailures] failures in a row. Transport failures and every other
@@ -33,7 +44,7 @@ data class PersonAttempt(
 			if (e.code == TRANSPORT_ERROR) throw e
 			val failures = previousFailures + 1
 			val stop = if (failures >= LIMIT) "连续 $LIMIT 人失败，已停止：${e.message}" else null
-			PersonAttempt(succeeded = false, consecutiveFailures = failures, stopMessage = stop)
+			PersonAttempt(succeeded = false, consecutiveFailures = failures, stopMessage = stop, failureCode = e.code)
 		}
 	}
 }

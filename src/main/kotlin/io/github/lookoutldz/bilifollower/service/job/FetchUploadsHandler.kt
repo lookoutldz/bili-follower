@@ -5,6 +5,7 @@ import io.github.lookoutldz.bilifollower.enumeration.JobType
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
 import io.github.lookoutldz.bilifollower.service.UploadsService
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
@@ -20,6 +21,8 @@ class FetchUploadsHandler(
 	private val followers: FollowerRepository,
 	private val mapper: ObjectMapper,
 ) : JobHandler {
+
+	private val log = LoggerFactory.getLogger(javaClass)
 
 	override val type = JobType.FETCH_UPLOADS
 
@@ -57,6 +60,7 @@ class FetchUploadsHandler(
 		} else {
 			PersonAttempt.SKIPPED
 		}
+		log.info("Job {} uploads check mid={}: {}", ctx.jobId, mid, attempt.describe())
 		attempt.stopMessage?.let { return StepOutcome.Failed(it, failedDelta = 1) }
 		val done = if (attempt.succeeded) 1 else 0
 		val failed = 1 - done

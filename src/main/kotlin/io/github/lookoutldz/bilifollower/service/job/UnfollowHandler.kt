@@ -8,6 +8,7 @@ import io.github.lookoutldz.bilifollower.exception.BilibiliApiException
 import io.github.lookoutldz.bilifollower.repository.PendingUnfollowRepository
 import io.github.lookoutldz.bilifollower.service.SettingsService
 import io.github.lookoutldz.bilifollower.service.UnfollowPersister
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
@@ -29,6 +30,8 @@ class UnfollowHandler(
 	private val settings: SettingsService,
 	private val mapper: ObjectMapper,
 ) : JobHandler {
+
+	private val log = LoggerFactory.getLogger(javaClass)
 
 	override val type = JobType.UNFOLLOW
 
@@ -76,6 +79,7 @@ class UnfollowHandler(
 		// Other codes only fail this person, unless too many fail in a row.
 		val requested = pending.existsById(mid)
 		val attempt = if (requested) PersonAttempt.run(cursor.consecutiveFailures) { unfollow(mid) } else PersonAttempt.SKIPPED
+		log.info("Job {} unfollow mid={}: {}", ctx.jobId, mid, attempt.describe())
 		attempt.stopMessage?.let { return StepOutcome.Failed(it, failedDelta = 1) }
 		val unfollowed = if (requested && attempt.succeeded) 1 else 0
 		val failed = if (attempt.succeeded) 0 else 1
