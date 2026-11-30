@@ -1,0 +1,12 @@
+{
+ "code": 0,
+ "message": "0",
+ "ttl": 1,
+ "data": {
+  "url": "https://passport.biligame.com/x/passport-login/web/crossDomain?DedeUserID=1&SESSDATA=sess",
+  "refresh_token": "rt",
+  "timestamp": 0,
+  "code": 0,
+  "message": "0"
+ }
+}

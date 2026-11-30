@@ -1,0 +1,12 @@
+{
+ "code": 0,
+ "message": "0",
+ "ttl": 1,
+ "data": {
+  "url": "",
+  "refresh_token": "",
+  "timestamp": 0,
+  "code": 86090,
+  "message": "二维码已扫码未确认"
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "code": 0,
+ "message": "0",
+ "ttl": 1,
+ "data": [
+  {
+   "tagid": -10,
+   "name": "特别关注",
+   "count": 2,
+   "tip": "最特别的关注"
+  },
+  {
+   "tagid": 0,
+   "name": "默认分组",
+   "count": 55,
+   "tip": "未分组的关注"
+  },
+  {
+   "tagid": 12,
+   "name": "游戏",
+   "count": 5,
+   "tip": ""
+  }
+ ]
+}

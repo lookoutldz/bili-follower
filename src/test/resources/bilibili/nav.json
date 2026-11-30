@@ -1,0 +1,15 @@
+{
+ "code": 0,
+ "message": "0",
+ "ttl": 1,
+ "data": {
+  "isLogin": true,
+  "mid": 12345,
+  "uname": "tester",
+  "face": "https://i0.hdslb.com/face.jpg",
+  "wbi_img": {
+   "img_url": "https://i0.hdslb.com/bfs/wbi/aaaa.png",
+   "sub_url": "https://i0.hdslb.com/bfs/wbi/bbbb.png"
+  }
+ }
+}

@@ -1,0 +1,9 @@
+{
+ "code": 0,
+ "message": "0",
+ "ttl": 1,
+ "data": {
+  "url": "https://passport.bilibili.com/h5-app/passport/login/scan?navhide=1&qrcode_key=KEY123&from=",
+  "qrcode_key": "KEY123"
+ }
+}

@@ -45,6 +45,22 @@ class BilibiliHttp(
 		)
 	}
 
+	/**
+	 * Exempt GET that also returns the cookies from every `Set-Cookie` response header (name to value, attributes
+	 * stripped). Used by QR login, where the session cookies arrive on the confirmed poll response.
+	 */
+	fun <T> getCapturingCookies(
+		url: String,
+		params: Map<String, Any?>,
+		type: ParameterizedTypeReference<BiliResponse<T>>,
+	): Pair<T, Map<String, String>> = gate.execute(true) {
+		val uri = URI.create(withQuery(url, params))
+		client.get().uri(uri).header(HttpHeaders.COOKIE, cookieHeader()).exchange { _, res ->
+			val body = read(res.statusCode.value()) { res.bodyTo(type) }
+			requireData(unwrap(body)) to parseSetCookies(res.headers[HttpHeaders.SET_COOKIE].orEmpty())
+		}
+	}
+
 	fun <T> postForm(
 		url: String,
 		form: Map<String, Any?>,
@@ -88,6 +104,16 @@ class BilibiliHttp(
 		status == 412 -> throw RiskControlException(412)
 		status !in 200..299 -> throw BilibiliApiException(status, "HTTP $status")
 		else -> body()
+	}
+
+	private fun parseSetCookies(headers: List<String>): Map<String, String> {
+		val cookies = LinkedHashMap<String, String>()
+		for (header in headers) {
+			val pair = header.substringBefore(';')
+			val eq = pair.indexOf('=')
+			if (eq > 0) cookies[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+		}
+		return cookies
 	}
 
 	private fun <T> requireData(data: T?): T = data ?: throw BilibiliApiException(0, "Bilibili returned no data")
