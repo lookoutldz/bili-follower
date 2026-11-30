@@ -9,6 +9,7 @@ import io.github.lookoutldz.bilifollower.repository.JobRepository
 import io.github.lookoutldz.bilifollower.service.job.JobEventSink
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
+import org.springframework.context.SmartLifecycle
 import org.springframework.stereotype.Component
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import tools.jackson.databind.ObjectMapper
@@ -36,7 +37,7 @@ class EventHub(
 	private val mapper: ObjectMapper,
 	private val clock: Clock,
 	private val scheduler: ScheduledExecutorService,
-) : JobEventSink {
+) : JobEventSink, SmartLifecycle {
 	private val log = LoggerFactory.getLogger(javaClass)
 	private val emitters = CopyOnWriteArrayList<SseEmitter>()
 	private val jobListeners = CopyOnWriteArrayList<(JobResponse) -> Unit>()
@@ -44,11 +45,39 @@ class EventHub(
 	private var cooldownTimer: ScheduledFuture<*>? = null // guarded by [timerLock]
 	private var timerFor: Instant? = null // guarded by [timerLock]
 
+	@Volatile
+	private var running = false
+
 	@PostConstruct
-	fun start() {
+	fun init() {
 		gate.onChange { broadcastGate() }
 		scheduler.scheduleAtFixedRate(::heartbeat, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS)
 	}
+
+	override fun start() {
+		running = true
+	}
+
+	/**
+	 * Ends every stream. Runs before the web server's graceful shutdown (higher phase stops first), which would
+	 * otherwise wait for these never-ending async requests until its timeout.
+	 */
+	override fun stop() {
+		running = false
+		val open = emitters.toList()
+		emitters.clear()
+		open.forEach {
+			try {
+				it.complete()
+			} catch (e: Exception) {
+				log.debug("Could not complete emitter", e)
+			}
+		}
+	}
+
+	override fun isRunning(): Boolean = running
+
+	override fun getPhase(): Int = Int.MAX_VALUE
 
 	/** Creates and registers an emitter that has no timeout; it first receives the current state. */
 	fun subscribe(): SseEmitter = SseEmitter(0L).also { register(it) }

@@ -22,6 +22,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class EventHubTest {
@@ -48,6 +49,11 @@ class EventHubTest {
 	/** An emitter that records events as `name|data` (or `:comment`) instead of writing to a response. */
 	private class FakeEmitter(private val failing: Boolean = false) : SseEmitter(0L) {
 		val sent = CopyOnWriteArrayList<String>()
+		var completed = false
+
+		override fun complete() {
+			completed = true
+		}
 
 		override fun send(builder: SseEventBuilder) {
 			if (failing) throw IOException("broken pipe")
@@ -59,7 +65,7 @@ class EventHubTest {
 	private val gate: BilibiliGate = TestGates.gate(clock)
 	private var jobs = listOf(TestJobs.job(1, JobStatus.RUNNING), TestJobs.job(2, JobStatus.DONE), TestJobs.job(3, JobStatus.QUEUED))
 	private val scheduler = RecordingScheduler()
-	private val hub = EventHub(gate, TestJobs.repository { jobs }, JsonMapper.builder().build(), clock, scheduler).also { it.start() }
+	private val hub = EventHub(gate, TestJobs.repository { jobs }, JsonMapper.builder().build(), clock, scheduler).also { it.init() }
 
 	@AfterEach
 	fun close() {
@@ -152,5 +158,21 @@ class EventHubTest {
 		hub.jobChanged(TestJobs.response(9, JobStatus.RUNNING))
 
 		assertEquals(listOf(9L), seen)
+	}
+
+	@Test
+	fun stopCompletesAndForgetsAllEmitters() {
+		val a = FakeEmitter().also { hub.register(it) }
+		val b = FakeEmitter().also { hub.register(it) }
+		hub.start()
+
+		hub.stop()
+
+		assertTrue(a.completed && b.completed)
+		assertFalse(hub.isRunning)
+		a.sent.clear()
+		hub.jobChanged(TestJobs.response(1, JobStatus.RUNNING))
+		assertTrue(a.sent.isEmpty())
+		assertEquals(Int.MAX_VALUE, hub.phase)
 	}
 }

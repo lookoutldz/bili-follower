@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -27,6 +28,12 @@ class GlobalExceptionHandlerTest {
 		@GetMapping("/stopped") fun stopped(): String = throw RiskCooldownException(null)
 		@GetMapping("/risk") fun risk(): String = throw RiskControlException(-352)
 		@GetMapping("/bili") fun bili(): String = throw BilibiliApiException(22001, "bilibili says no")
+		@GetMapping("/gone") fun gone(): String = throw AsyncRequestNotUsableException("Broken pipe")
+		@GetMapping("/stream-boom") fun streamBoom(response: jakarta.servlet.http.HttpServletResponse): String {
+			response.contentType = "text/event-stream"
+			response.flushBuffer()
+			throw IllegalStateException("x")
+		}
 		@GetMapping("/boom") fun boom(): String = throw IllegalStateException("secret internal detail")
 		@PostMapping("/body") fun body(@RequestBody m: Map<String, String>): String = "ok"
 		@GetMapping("/required") fun required(@RequestParam x: Int): String = "ok$x"
@@ -122,5 +129,18 @@ class GlobalExceptionHandlerTest {
 		).andExpect(status().isBadRequest)
 			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
 			.andExpect(jsonPath("$.message").value("请求参数不合法"))
+	}
+
+	@Test
+	fun disconnectedClientGetsNoBody() {
+		mvc.perform(get("/gone")).andExpect(status().isNoContent)
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""))
+	}
+
+	@Test
+	fun eventStreamErrorsGetNoJsonBody() {
+		// Committed response: the 200 already sent stays, and no JSON body is written.
+		mvc.perform(get("/stream-boom")).andExpect(status().isOk)
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""))
 	}
 }
