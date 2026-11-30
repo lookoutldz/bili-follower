@@ -56,3 +56,14 @@ export interface GroupMembersResult {
 
 /** 特别关注的 tagId。 */
 export const SPECIAL_TAG_ID = -10
+
+export interface SyncResult {
+  followers: number
+  groups: number
+  removed: number
+  incomplete: boolean
+}
+
+export interface SyncStatus {
+  lastSyncedAt: string | null
+}

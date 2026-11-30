@@ -9,17 +9,12 @@ import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { api } from '@/lib/api'
+import type { SyncResult } from '@/lib/types'
 
 type QrState = 'WAITING' | 'SCANNED' | 'EXPIRED' | 'CONFIRMED'
 interface QrCodeResponse {
   url: string
   key: string
-}
-interface SyncResult {
-  followers: number
-  groups: number
-  removed: number
-  incomplete: boolean
 }
 
 const router = useRouter()
@@ -75,7 +70,7 @@ async function syncAndEnter(): Promise<void> {
   try {
     const result = await api<SyncResult>('/api/sync/followings', { method: 'POST' })
     if (result.incomplete) {
-      toast.warning('同步不完整（B 站返回的数量少于总数），本次未删除任何本地数据')
+      toast.warning('同步不完整（B 站返回的关注列表不全），本次未删除任何本地数据')
     }
     await queryClient.invalidateQueries()
     await router.push('/')

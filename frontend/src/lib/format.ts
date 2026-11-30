@@ -22,6 +22,18 @@ export function formatDate(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/** 整理页的「上次同步」提示：一小时内按分钟，一天内按小时，更早显示本地时间 yyyy-MM-dd HH:mm。 */
+export function lastSyncedText(iso: string | null, now: Date = new Date()): string {
+  if (!iso) return '尚未同步'
+  const at = new Date(iso)
+  const minutes = Math.max(0, Math.floor((now.getTime() - at.getTime()) / 60_000))
+  if (minutes < 1) return '上次同步：刚刚'
+  if (minutes < 60) return `上次同步：${minutes} 分钟前`
+  if (minutes < 24 * 60) return `上次同步：${Math.floor(minutes / 60)} 小时前`
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `上次同步：${formatDate(iso)} ${pad(at.getHours())}:${pad(at.getMinutes())}`
+}
+
 export function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds} 秒`
   const m = Math.floor(seconds / 60)

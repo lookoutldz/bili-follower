@@ -13,6 +13,7 @@ import io.github.lookoutldz.bilifollower.repository.FollowGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
 import io.github.lookoutldz.bilifollower.repository.PendingUnfollowRepository
+import io.github.lookoutldz.bilifollower.repository.SettingRepository
 import io.github.lookoutldz.bilifollower.repository.VideoRepository
 import io.github.lookoutldz.bilifollower.support.Fixtures
 import io.github.lookoutldz.bilifollower.support.MockBilibiliConfig
@@ -47,6 +48,7 @@ class SyncServiceTest @Autowired constructor(
 	private val followerGroups: FollowerGroupRepository,
 	private val videos: VideoRepository,
 	private val pending: PendingUnfollowRepository,
+	private val settings: SettingRepository,
 ) {
 
 	private fun json(name: String) = withSuccess(Fixtures.load(name), MediaType.APPLICATION_JSON)
@@ -59,6 +61,7 @@ class SyncServiceTest @Autowired constructor(
 		pending.deleteAll()
 		followers.deleteAll()
 		groups.deleteAll()
+		settings.deleteAll()
 		store.clear()
 		store.save(mapOf("SESSDATA" to "s", "bili_jct" to "j"))
 		accounts.save(accounts.findById(1).get().also { it.mid = 12345 })
@@ -165,6 +168,19 @@ class SyncServiceTest @Autowired constructor(
 		assertEquals(56L, followers.count())
 		assertEquals(3, followerGroups.findByMidIn(listOf(1000L, 1001L)).size)
 		assertTrue(followerGroups.findByMidIn(listOf(5L)).isEmpty())
+	}
+
+	@Test
+	fun successfulSyncRecordsLastSyncedAt() {
+		assertNull(sync.status().lastSyncedAt)
+		val before = Instant.now()
+		expectRemote()
+
+		sync.syncFollowings()
+
+		val stored = Instant.parse(settings.findById("last_synced_at").get().value)
+		assertTrue(!stored.isBefore(before.minusSeconds(1)) && !stored.isAfter(Instant.now()))
+		assertEquals(stored, sync.status().lastSyncedAt)
 	}
 
 	@Test

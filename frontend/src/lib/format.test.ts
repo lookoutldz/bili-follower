@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { chunk, coverThumb, formatDate, hasFace, initialOf, lastUpdateText } from './format'
+import { chunk, coverThumb, formatDate, hasFace, initialOf, lastSyncedText, lastUpdateText } from './format'
 
 describe('lastUpdateText', () => {
   const now = new Date('2026-11-30T12:00:00Z')
@@ -58,5 +58,29 @@ describe('chunk', () => {
   it('按大小切分数组', () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]])
     expect(chunk([], 2)).toEqual([])
+  })
+})
+
+describe('lastSyncedText', () => {
+  const now = new Date(2026, 10, 30, 12, 0, 0)
+
+  it('没有同步记录时显示尚未同步', () => {
+    expect(lastSyncedText(null, now)).toBe('尚未同步')
+  })
+
+  it('一分钟内显示刚刚', () => {
+    expect(lastSyncedText(new Date(2026, 10, 30, 11, 59, 30).toISOString(), now)).toBe('上次同步：刚刚')
+  })
+
+  it('一小时内按分钟显示', () => {
+    expect(lastSyncedText(new Date(2026, 10, 30, 11, 15, 0).toISOString(), now)).toBe('上次同步：45 分钟前')
+  })
+
+  it('一天内按小时显示', () => {
+    expect(lastSyncedText(new Date(2026, 10, 30, 2, 50, 0).toISOString(), now)).toBe('上次同步：9 小时前')
+  })
+
+  it('超过一天显示具体时间', () => {
+    expect(lastSyncedText(new Date(2026, 10, 28, 9, 5, 0).toISOString(), now)).toBe('上次同步：2026-11-28 09:05')
   })
 })

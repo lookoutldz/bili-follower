@@ -6,10 +6,12 @@ import io.github.lookoutldz.bilifollower.dto.SyncResultResponse
 import io.github.lookoutldz.bilifollower.entity.FollowGroup
 import io.github.lookoutldz.bilifollower.entity.Follower
 import io.github.lookoutldz.bilifollower.entity.FollowerGroup
+import io.github.lookoutldz.bilifollower.entity.Setting
 import io.github.lookoutldz.bilifollower.repository.FollowGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
 import io.github.lookoutldz.bilifollower.repository.PendingUnfollowRepository
+import io.github.lookoutldz.bilifollower.repository.SettingRepository
 import io.github.lookoutldz.bilifollower.repository.VideoRepository
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -24,6 +26,7 @@ class SyncPersister(
 	private val followerGroups: FollowerGroupRepository,
 	private val videos: VideoRepository,
 	private val pendingUnfollows: PendingUnfollowRepository,
+	private val settings: SettingRepository,
 	private val clock: Clock,
 ) {
 
@@ -54,6 +57,7 @@ class SyncPersister(
 		followerGroups.saveAll(
 			followings.flatMap { f -> f.tag.orEmpty().distinct().filter { it in tagIds }.map { FollowerGroup(f.mid, it) } },
 		)
+		settings.save(Setting(LAST_SYNCED_AT, now.toString()))
 		return SyncResultResponse(followings.size, tags.size, removedMids.size, !complete)
 	}
 
@@ -84,7 +88,13 @@ class SyncPersister(
 		return target
 	}
 
+	/** When a snapshot was last persisted; null before the first sync. Unparseable values count as never. */
+	fun lastSyncedAt(): Instant? = settings.findById(LAST_SYNCED_AT)
+		.map { runCatching { Instant.parse(it.value) }.getOrNull() }
+		.orElse(null)
+
 	private companion object {
+		const val LAST_SYNCED_AT = "last_synced_at"
 		const val DEFAULT_TAG_ID = 0L
 		const val SPECIAL_TAG_ID = -10L
 		const val MUTUAL_ATTRIBUTE = 6

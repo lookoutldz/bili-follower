@@ -3,6 +3,7 @@ package io.github.lookoutldz.bilifollower.service
 import io.github.lookoutldz.bilifollower.component.bilibili.BilibiliRelationApi
 import io.github.lookoutldz.bilifollower.component.bilibili.dto.BiliFollowing
 import io.github.lookoutldz.bilifollower.dto.SyncResultResponse
+import io.github.lookoutldz.bilifollower.dto.SyncStatusResponse
 import io.github.lookoutldz.bilifollower.exception.NotLoggedInException
 import io.github.lookoutldz.bilifollower.repository.AccountRepository
 import org.springframework.stereotype.Service
@@ -33,6 +34,8 @@ class SyncService(
 		val fetched = followings.distinctBy { it.mid }
 		return persister.persist(tags, fetched, complete = fetched.size >= total)
 	}
+
+	fun status(): SyncStatusResponse = SyncStatusResponse(persister.lastSyncedAt())
 
 	private companion object {
 		const val ACCOUNT_ID = 1

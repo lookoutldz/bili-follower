@@ -21,6 +21,7 @@ import FollowerGrid from '@/components/FollowerGrid.vue'
 import GroupDialogs from '@/components/GroupDialogs.vue'
 import GroupSidebar from '@/components/GroupSidebar.vue'
 import SelectionBar from '@/components/SelectionBar.vue'
+import SyncButton from '@/components/SyncButton.vue'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -348,6 +349,8 @@ const title = computed(() => active.value?.name ?? (groupsQuery.isLoading.value 
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
+
+          <SyncButton />
         </div>
 
         <div v-if="activeFilters.length" class="flex w-full flex-wrap items-center gap-1.5">
