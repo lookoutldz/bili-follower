@@ -1,0 +1,69 @@
+package io.github.lookoutldz.bilifollower.service
+
+import io.github.lookoutldz.bilifollower.component.bilibili.FeedVideo
+import io.github.lookoutldz.bilifollower.entity.Video
+import io.github.lookoutldz.bilifollower.enumeration.VideoSource
+import io.github.lookoutldz.bilifollower.repository.FollowerRepository
+import io.github.lookoutldz.bilifollower.repository.VideoRepository
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+
+/** Short local transactions for fetched videos. Performs no network calls. */
+@Component
+class VideoPersister(
+	private val videos: VideoRepository,
+	private val followers: FollowerRepository,
+) {
+
+	/**
+	 * Upserts [incoming] by bvid (an existing video keeps its source), keeps only the newest [KEEP_PER_MID] videos per
+	 * mid across all sources, and moves `lastUploadAt` forward. Mids that are not local followers are ignored.
+	 */
+	@Transactional
+	fun saveVideos(incoming: List<FeedVideo>, source: VideoSource) {
+		val byMid = incoming.distinctBy { it.bvid }.groupBy { it.mid }
+		if (byMid.isEmpty()) return
+		val followersByMid = followers.findAllById(byMid.keys).associateBy { it.mid }
+		val existingByMid = videos.findByMidIn(followersByMid.keys).groupBy { it.mid }
+		for ((mid, fresh) in byMid) {
+			val follower = followersByMid[mid] ?: continue
+			val current = existingByMid[mid].orEmpty().associateByTo(LinkedHashMap()) { it.bvid }
+			for (v in fresh) {
+				val row = current[v.bvid]
+				if (row == null) {
+					current[v.bvid] = videos.save(Video(v.bvid, mid, v.title, v.cover, v.pubAt, v.durationSeconds, source))
+				} else {
+					row.title = v.title
+					row.cover = v.cover
+					row.pubAt = v.pubAt
+					row.duration = v.durationSeconds
+				}
+			}
+			val excess = current.values.sortedByDescending { it.pubAt }.drop(KEEP_PER_MID)
+			if (excess.isNotEmpty()) videos.deleteAll(excess)
+			val newest = fresh.maxOf { it.pubAt }
+			val last = follower.lastUploadAt
+			if (last == null || newest.isAfter(last)) follower.lastUploadAt = newest
+		}
+	}
+
+	/**
+	 * After a complete feed walk back to [cutoff]: followers not in [seenMids] and without a known upload after
+	 * [cutoff] get `quietSince = min(old, cutoff)`.
+	 */
+	@Transactional
+	fun markQuietSince(cutoff: Instant, seenMids: Set<Long>) {
+		for (f in followers.findAll()) {
+			if (f.mid in seenMids) continue
+			val last = f.lastUploadAt
+			if (last != null && !last.isBefore(cutoff)) continue
+			val quiet = f.quietSince
+			if (quiet == null || quiet.isAfter(cutoff)) f.quietSince = cutoff
+		}
+	}
+
+	private companion object {
+		const val KEEP_PER_MID = 5
+	}
+}

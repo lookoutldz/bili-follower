@@ -1,0 +1,29 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "has_more": false,
+    "offset": "",
+    "items": [
+      {
+        "id_str": "1004",
+        "type": "DYNAMIC_TYPE_AV",
+        "visible": true,
+        "modules": {
+          "module_author": { "mid": 1001, "name": "up-a", "type": "AUTHOR_TYPE_NORMAL", "pub_ts": 1760000000 },
+          "module_dynamic": {
+            "desc": null,
+            "major": {
+              "type": "MAJOR_TYPE_ARCHIVE",
+              "archive": {
+                "aid": "3", "bvid": "BV1cccccccc3", "title": "long video", "cover": "https://i0.hdslb.com/c3.jpg",
+                "duration_text": "1:02:03", "type": 1
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

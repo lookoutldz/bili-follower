@@ -1,0 +1,61 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "has_more": true,
+    "offset": "111111111111111111",
+    "update_baseline": "222222222222222222",
+    "update_num": 0,
+    "items": [
+      {
+        "id_str": "1001",
+        "type": "DYNAMIC_TYPE_AV",
+        "visible": true,
+        "modules": {
+          "module_author": { "mid": 1001, "name": "up-a", "type": "AUTHOR_TYPE_NORMAL", "pub_ts": 1760100000 },
+          "module_dynamic": {
+            "desc": null,
+            "major": {
+              "type": "MAJOR_TYPE_ARCHIVE",
+              "archive": {
+                "aid": "1", "bvid": "BV1aaaaaaaa1", "title": "first video", "cover": "https://i0.hdslb.com/a1.jpg",
+                "duration_text": "12:34", "type": 1
+              }
+            }
+          }
+        }
+      },
+      {
+        "id_str": "1002",
+        "type": "DYNAMIC_TYPE_DRAW",
+        "visible": true,
+        "modules": {
+          "module_author": { "mid": 1002, "name": "up-b", "type": "AUTHOR_TYPE_NORMAL", "pub_ts": 1760090000 },
+          "module_dynamic": {
+            "desc": { "text": "just a picture" },
+            "major": { "type": "MAJOR_TYPE_DRAW", "draw": { "id": 1, "items": [] } }
+          }
+        }
+      },
+      {
+        "id_str": "1003",
+        "type": "DYNAMIC_TYPE_AV",
+        "visible": true,
+        "modules": {
+          "module_author": { "mid": 1002, "name": "up-b", "type": "AUTHOR_TYPE_NORMAL", "pub_ts": 1760080000 },
+          "module_dynamic": {
+            "desc": null,
+            "major": {
+              "type": "MAJOR_TYPE_ARCHIVE",
+              "archive": {
+                "aid": "2", "bvid": "BV1bbbbbbbb2", "title": "second video", "cover": "https://i0.hdslb.com/b2.jpg",
+                "duration_text": "45", "type": 1
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}
