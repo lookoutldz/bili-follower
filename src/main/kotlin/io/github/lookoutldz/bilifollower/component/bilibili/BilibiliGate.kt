@@ -28,17 +28,30 @@ class BilibiliGate(
 	private var consecutiveSuccesses = 0
 	private var lastCallEnd: Instant? = null
 
+	/**
+	 * Runs [block] through the gate, serialized and spaced by the minimum interval.
+	 *
+	 * Exempt calls (e.g. nav, QR-login polling) never change gate state in any mode: they are not counted as
+	 * successes or risk hits, never start/extend a cooldown and never reopen the gate. They still take the lock
+	 * and respect the minimum interval, and a [RiskControlException] from them is rethrown unchanged.
+	 */
 	fun <T> execute(exempt: Boolean = false, block: () -> T): T = lock.withLock {
-		reopenIfCooldownExpired()
-		if (!exempt) {
-			when (mode) {
-				GateMode.STOPPED -> throw RiskCooldownException(null)
-				GateMode.COOLDOWN -> throw RiskCooldownException(
-					// COOLDOWN always has cooldownUntil set (see recordRiskHit).
-					Duration.between(clock.instant(), requireNotNull(cooldownUntil)),
-				)
-				GateMode.OPEN -> Unit
+		if (exempt) {
+			waitMinInterval()
+			try {
+				return@withLock block()
+			} finally {
+				lastCallEnd = clock.instant()
 			}
+		}
+		reopenIfCooldownExpired()
+		when (mode) {
+			GateMode.STOPPED -> throw RiskCooldownException(null)
+			GateMode.COOLDOWN -> throw RiskCooldownException(
+				// COOLDOWN always has cooldownUntil set (see recordRiskHit).
+				Duration.between(clock.instant(), requireNotNull(cooldownUntil)),
+			)
+			GateMode.OPEN -> Unit
 		}
 		waitMinInterval()
 		try {

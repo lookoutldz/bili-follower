@@ -118,4 +118,36 @@ class BilibiliGateTest {
 		gate.execute { 1 }
 		assertEquals(0, gate.status().consecutiveHits)
 	}
+
+	@Test
+	fun exemptSuccessesDuringCooldownDoNotResetBackoff() {
+		hit()
+		repeat(60) { assertEquals(1, gate.execute(exempt = true) { 1 }) }
+		assertEquals(1, gate.status().consecutiveHits)
+
+		clock.advance(Duration.ofHours(2))
+		val now = clock.instant()
+		hit()
+		assertEquals(2, gate.status().consecutiveHits)
+		assertEquals(now.plus(Duration.ofHours(2)), gate.status().cooldownUntil)
+	}
+
+	@Test
+	fun exemptRiskHitDuringCooldownLeavesStateUnchanged() {
+		hit()
+		val before = gate.status()
+
+		assertFailsWith<RiskControlException> { gate.execute(exempt = true) { throw RiskControlException(-352) } }
+
+		assertEquals(before, gate.status())
+	}
+
+	@Test
+	fun exemptSuccessesInOpenModeDoNotResetHits() {
+		hit()
+		clock.advance(Duration.ofHours(2))
+		repeat(60) { assertEquals(1, gate.execute(exempt = true) { 1 }) }
+
+		assertEquals(1, gate.status().consecutiveHits)
+	}
 }
