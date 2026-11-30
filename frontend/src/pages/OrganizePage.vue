@@ -39,6 +39,7 @@ import { useMemberActions } from '@/composables/useMemberActions'
 import { useSelection } from '@/composables/useSelection'
 import { api } from '@/lib/api'
 import { groupForScope, groupKey, scopeOf, type GroupAction } from '@/lib/groups'
+import { selectionAfterAction } from '@/lib/members'
 import type { Follower, FollowerSort, Group, PageResponse } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -177,22 +178,25 @@ const addTargets = computed(() =>
   ),
 )
 
-/** 操作完成后只保留失败的人为选中，方便重试。 */
-function keepFailed(failed: number[]): void {
+/** 操作的是当前选择时，完成后只保留失败的人为选中；拖动未选中的卡片不影响已有选择。 */
+function updateSelection(acted: number[], failed: number[]): void {
+  const next = selectionAfterAction(selection.selected.value, acted, failed)
+  if (next === selection.selected.value) return
   selection.clear()
-  selection.selectAll(failed)
+  selection.selectAll([...next])
 }
 
 async function changeMembers(op: 'move' | 'add' | 'remove', group: Group, mids = selectedMids.value) {
   if (mids.length === 0 || actions.busy.value) return
   const result = await actions.changeMembers(op, group, mids)
-  keepFailed(result.failed)
+  updateSelection(mids, result.failed)
 }
 
 async function addPending(): Promise<void> {
   if (actions.busy.value) return
-  const result = await actions.addPending(selectedMids.value)
-  keepFailed(result.failed)
+  const mids = selectedMids.value
+  const result = await actions.addPending(mids)
+  updateSelection(mids, result.failed)
 }
 
 // ---- 拖放：拖动已选卡片时带上全部已选 ----

@@ -34,3 +34,12 @@ export function summarizeResult(action: string, result: GroupMembersResult): Res
   }
   return { ok: false, title, description: error.message }
 }
+
+/**
+ * 批量操作后的选择：操作对象正好是当前选择时，只保留失败的人方便重试；
+ * 否则（例如拖动一张未选中的卡片）原样返回当前选择，不打断用户已有的多选。
+ */
+export function selectionAfterAction(selected: Set<number>, acted: number[], failed: number[]): Set<number> {
+  const actedOnSelection = acted.length === selected.size && acted.every((mid) => selected.has(mid))
+  return actedOnSelection ? new Set(failed) : selected
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { mergeResults, summarizeResult } from './members'
+import { mergeResults, selectionAfterAction, summarizeResult } from './members'
 
 describe('mergeResults', () => {
   it('合并多批结果，保留第一个错误', () => {
@@ -56,5 +56,27 @@ describe('summarizeResult', () => {
     })
 
     expect(summary.description).toBe('风控。触发了 B 站风控，请稍后再试')
+  })
+})
+
+describe('selectionAfterAction', () => {
+  it('对整个已选集合操作后只保留失败的人', () => {
+    const next = selectionAfterAction(new Set([1, 2, 3]), [3, 1, 2], [2])
+
+    expect([...next]).toEqual([2])
+  })
+
+  it('对未选中的单张卡片操作时不改动已有选择', () => {
+    const selected = new Set([1, 2, 3])
+
+    const next = selectionAfterAction(selected, [9], [9])
+
+    expect([...next].sort()).toEqual([1, 2, 3])
+  })
+
+  it('操作的是已选集合的一部分时也不改动选择', () => {
+    const next = selectionAfterAction(new Set([1, 2, 3]), [1], [])
+
+    expect([...next].sort()).toEqual([1, 2, 3])
   })
 })
