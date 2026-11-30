@@ -30,6 +30,7 @@ function job(partial: Partial<Job>): Job {
     startedAt: null,
     finishedAt: null,
     cooldownUntil: null,
+    updatedAt: '2026-01-01T00:00:00Z',
     ...partial,
   }
 }
@@ -83,6 +84,21 @@ describe('useLiveState', () => {
 
     handlers.job(job({ id: 1, type: 'UNFOLLOW', status: 'CANCELLED' }))
     expect([...live.unfinishedTypes.value]).toEqual(['FETCH_UPLOADS'])
+  })
+
+  it('比已有版本旧的任务被忽略，同一时间的照常应用', async () => {
+    const live = await fresh()
+    live.start()
+
+    handlers.job(job({ status: 'PAUSED', updatedAt: '2026-01-01T00:00:05.000200Z' }))
+    live.applyJob(job({ status: 'COOLDOWN', updatedAt: '2026-01-01T00:00:05.0001Z' }))
+    expect(live.jobs.value.get(1)?.status).toBe('PAUSED')
+
+    live.applyJob(job({ status: 'PAUSED', message: '同一版本', updatedAt: '2026-01-01T00:00:05.0002Z' }))
+    expect(live.jobs.value.get(1)?.message).toBe('同一版本')
+
+    handlers.job(job({ status: 'QUEUED', updatedAt: '2026-01-01T00:00:06Z' }))
+    expect(live.jobs.value.get(1)?.status).toBe('QUEUED')
   })
 
   it('重连拉取的快照不会覆盖拉取期间收到的更新事件', async () => {

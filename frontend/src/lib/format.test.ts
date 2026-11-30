@@ -10,6 +10,7 @@ import {
   formatDate,
   hasFace,
   initialOf,
+  isEarlierInstant,
   lastSyncedText,
   lastUpdateText,
 } from './format'
@@ -157,5 +158,18 @@ describe('filenameFromDisposition', () => {
   it('没有文件名时使用默认值', () => {
     expect(filenameFromDisposition(null, 'bili-follower.json')).toBe('bili-follower.json')
     expect(filenameFromDisposition('attachment', 'bili-follower.json')).toBe('bili-follower.json')
+  })
+})
+
+describe('isEarlierInstant', () => {
+  it('按时间先后比较，小数秒位数不同也可以', () => {
+    expect(isEarlierInstant('2026-01-01T00:00:05Z', '2026-01-01T00:00:06Z')).toBe(true)
+    expect(isEarlierInstant('2026-01-01T00:00:05.9Z', '2026-01-01T00:00:05.10Z')).toBe(false)
+    expect(isEarlierInstant('2026-01-01T00:00:05.0001Z', '2026-01-01T00:00:05.000200Z')).toBe(true)
+    expect(isEarlierInstant('2026-01-01T00:00:05Z', '2026-01-01T00:00:05.000000001Z')).toBe(true)
+  })
+
+  it('同一时间不算更早', () => {
+    expect(isEarlierInstant('2026-01-01T00:00:05.0002Z', '2026-01-01T00:00:05.000200Z')).toBe(false)
   })
 })

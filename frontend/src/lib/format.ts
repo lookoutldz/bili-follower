@@ -135,3 +135,16 @@ export function chunk<T>(items: T[], size: number): T[][] {
   for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size))
   return result
 }
+
+/** ISO-8601 时间 a 是否早于 b；小数秒位数可以不同（后端给到纳秒，Date 只到毫秒）。 */
+export function isEarlierInstant(a: string, b: string): boolean {
+  const ms = Date.parse(a) - Date.parse(b)
+  if (ms !== 0) return ms < 0
+  return subMillisecondNanos(a) < subMillisecondNanos(b)
+}
+
+/** 毫秒以下的纳秒数（0–999999） */
+function subMillisecondNanos(iso: string): number {
+  const fraction = /\.(\d+)/.exec(iso)?.[1] ?? ''
+  return Number(fraction.padEnd(9, '0').slice(3, 9))
+}

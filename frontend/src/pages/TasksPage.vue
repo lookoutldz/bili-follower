@@ -23,7 +23,7 @@ type JobAction = 'pause' | 'resume' | 'cancel'
 const act = useMutation({
   mutationFn: ({ id, action }: { id: number; action: JobAction }) =>
     api<Job>(`/api/jobs/${id}:${action}`, { method: 'POST' }),
-  onSuccess: (job) => live.applyJob(job),
+  // 不应用响应：当前任务的响应是变更前的状态，变更由事件流推送
   onError: (error) => toast.error(error.message),
 })
 </script>

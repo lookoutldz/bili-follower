@@ -20,7 +20,7 @@ object TestJobs {
 	)
 
 	fun response(id: Long, status: JobStatus, done: Int = 0) = JobResponse(
-		id, JobType.SYNC_FEED, status, Pace.NORMAL, 10, done, 0, null, NOW, null, null, null,
+		id, JobType.SYNC_FEED, status, Pace.NORMAL, 10, done, 0, null, NOW, null, null, null, NOW,
 	)
 
 	/** A repository whose `findByStatusIn` returns the stored jobs with a status in the requested set. */

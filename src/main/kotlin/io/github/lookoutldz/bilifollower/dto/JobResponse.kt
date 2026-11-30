@@ -7,7 +7,10 @@ import io.github.lookoutldz.bilifollower.enumeration.JobType
 import io.github.lookoutldz.bilifollower.enumeration.Pace
 import java.time.Instant
 
-/** A job for the client; [cooldownUntil] is the gate's cooldown end, set only while the job is COOLDOWN. */
+/**
+ * A job for the client; [cooldownUntil] is the gate's cooldown end, set only while the job is COOLDOWN. [updatedAt]
+ * orders versions of the same job: the client drops one older than what it already has.
+ */
 data class JobResponse(
 	val id: Long,
 	val type: JobType,
@@ -21,6 +24,7 @@ data class JobResponse(
 	val startedAt: Instant?,
 	val finishedAt: Instant?,
 	val cooldownUntil: Instant?,
+	val updatedAt: Instant,
 ) {
 	companion object {
 		fun of(job: Job, gate: GateStatus): JobResponse = JobResponse(
@@ -36,6 +40,7 @@ data class JobResponse(
 			startedAt = job.startedAt,
 			finishedAt = job.finishedAt,
 			cooldownUntil = if (job.status == JobStatus.COOLDOWN) gate.cooldownUntil else null,
+			updatedAt = job.updatedAt,
 		)
 	}
 }

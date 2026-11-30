@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 
 import { api } from '@/lib/api'
 import { connectEvents } from '@/lib/events'
+import { isEarlierInstant } from '@/lib/format'
 import { queryClient } from '@/lib/queryClient'
 import type { GateStatus, Job, JobStatus, JobType } from '@/lib/types'
 
@@ -41,7 +42,13 @@ function create() {
   // 拉取快照期间收到的事件比快照新，快照到达后要重新应用
   let buffered: Job[] | null = null
 
+  // 控制接口的响应可能早于事件流推送的新状态，旧版本不能覆盖新版本
+  function isStale(job: Job, stored: Job | undefined): boolean {
+    return stored !== undefined && isEarlierInstant(job.updatedAt, stored.updatedAt)
+  }
+
   function applyJob(job: Job): void {
+    if (isStale(job, jobs.value.get(job.id))) return
     buffered?.push(job)
     jobs.value.set(job.id, job)
     if (isTerminal(job.status)) refreshData()
@@ -53,7 +60,7 @@ function create() {
     try {
       const [list, current] = await Promise.all([api<Job[]>('/api/jobs'), api<GateStatus>('/api/gate')])
       const next = new Map(list.map((j) => [j.id, j]))
-      for (const job of buffered) next.set(job.id, job)
+      for (const job of buffered) if (!isStale(job, next.get(job.id))) next.set(job.id, job)
       jobs.value = next
       gate.value = current
       loaded.value = true

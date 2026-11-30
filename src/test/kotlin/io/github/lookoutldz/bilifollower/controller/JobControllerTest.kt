@@ -61,6 +61,7 @@ class JobControllerTest @Autowired constructor(
 			.andExpect(jsonPath("$.startedAt").value(null as Any?))
 			.andExpect(jsonPath("$.finishedAt").value(null as Any?))
 			.andExpect(jsonPath("$.cooldownUntil").value(null as Any?))
+			.andExpect(jsonPath("$.updatedAt").isString)
 
 		val stored = jobs.findAll().single()
 		assertEquals("""{"mids":[1,2,3]}""", stored.params)

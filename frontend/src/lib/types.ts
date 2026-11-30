@@ -103,6 +103,8 @@ export interface Job {
   startedAt: string | null
   finishedAt: string | null
   cooldownUntil: string | null
+  /** 同一任务的版本先后，用来丢弃过期的副本 */
+  updatedAt: string
 }
 
 export interface AppSettings {
