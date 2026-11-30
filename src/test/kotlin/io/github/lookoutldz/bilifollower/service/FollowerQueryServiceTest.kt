@@ -131,11 +131,13 @@ class FollowerQueryServiceTest @Autowired constructor(
 	}
 
 	@Test
-	fun lastUploadDescTreatsQuietSinceAsLastUpdateAndKeepsUnknownLast() {
+	fun lastUploadDescPutsKnownUploadsFirstThenQuietOnlyThenUnknown() {
 		follower(1)
 		follower(2, quietSince = now.minus(5, ChronoUnit.DAYS))
 		follower(3, lastUploadAt = now.minus(30, ChronoUnit.DAYS))
-		assertEquals(listOf(2L, 3L, 1L), mids(FollowerQuery(sort = FollowerSort.LAST_UPLOAD_DESC)))
+		follower(4, quietSince = now.minus(50, ChronoUnit.DAYS))
+		follower(5, lastUploadAt = now.minus(300, ChronoUnit.DAYS), quietSince = now.minus(2, ChronoUnit.DAYS))
+		assertEquals(listOf(3L, 5L, 2L, 4L, 1L), mids(FollowerQuery(sort = FollowerSort.LAST_UPLOAD_DESC)))
 	}
 
 	@Test

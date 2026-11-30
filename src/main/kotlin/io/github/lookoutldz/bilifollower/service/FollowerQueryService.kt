@@ -90,7 +90,14 @@ class FollowerQueryService(
 		return when (sort) {
 			FollowerSort.FOLLOWED_DESC -> compareByDescending<Follower, Instant?>(nullsFirst()) { it.followedAt }
 			FollowerSort.FOLLOWED_ASC -> compareBy<Follower, Instant?>(nullsLast()) { it.followedAt }
-			FollowerSort.LAST_UPLOAD_DESC -> compareByDescending<Follower, Instant?>(nullsFirst()) { it.lastUploadAt ?: it.quietSince }
+			// Known uploads first (newest first), then people only known to be quiet (most recent first), unknown last.
+			FollowerSort.LAST_UPLOAD_DESC -> compareBy<Follower> {
+				when {
+					it.lastUploadAt != null -> 0
+					it.quietSince != null -> 1
+					else -> 2
+				}
+			}.thenByDescending { it.lastUploadAt ?: it.quietSince }
 			FollowerSort.NAME_ASC -> compareBy<Follower, String>(String.CASE_INSENSITIVE_ORDER) { it.uname }
 		}.then(byMid)
 	}

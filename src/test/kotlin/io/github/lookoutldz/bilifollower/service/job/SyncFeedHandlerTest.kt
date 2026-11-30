@@ -7,6 +7,7 @@ import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import io.github.lookoutldz.bilifollower.exception.RiskControlException
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
 import io.github.lookoutldz.bilifollower.repository.VideoRepository
+import io.github.lookoutldz.bilifollower.service.UploadsService
 import io.github.lookoutldz.bilifollower.support.Fixtures
 import io.github.lookoutldz.bilifollower.support.MockBilibiliConfig
 import org.junit.jupiter.api.BeforeEach
@@ -46,6 +47,7 @@ class SyncFeedHandlerTest @Autowired constructor(
 	private val videos: VideoRepository,
 	private val mapper: ObjectMapper,
 	private val gate: BilibiliGate,
+	private val uploads: UploadsService,
 ) {
 
 	@TestConfiguration
@@ -228,6 +230,24 @@ class SyncFeedHandlerTest @Autowired constructor(
 		assertNull(followers.findById(1002).get().quietSince) // not seen, but uploaded after the oldest item
 		assertEquals(oldestSeen, followers.findById(1003).get().quietSince) // last upload before what the feed covers
 		assertEquals(Instant.ofEpochSecond(1600000000), followers.findById(1004).get().quietSince) // keeps the earlier value
+		// The recommended follow-up job (default targets) still covers everyone without a known upload.
+		assertEquals(listOf(1004L), uploads.defaultTargets())
+	}
+
+	@Test
+	fun `a feed exhausted after covering less than 3 days marks nobody`() {
+		val recent = NOW.minus(java.time.Duration.ofDays(2)).epochSecond
+		val body = Fixtures.load("feed_page2.json").replace("1760000000", recent.toString())
+		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1")))
+			.andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+
+		val out = assertIs<StepOutcome.Finished>(handler.step(ctx(prepareLong().cursor)))
+
+		assertEquals(
+			"已获取 1 个视频（覆盖 1 位 UP 主）。B 站动态流只覆盖到 2026-11-28，覆盖时间太短，未标记长期未更新的人，更早的投稿需用「补全活跃度未知的人」查询",
+			out.message,
+		)
+		assertTrue(followers.findAll().all { it.quietSince == null })
 	}
 
 	@Test

@@ -124,14 +124,15 @@ class UploadsServiceTest @Autowired constructor(
 	}
 
 	@Test
-	fun `default targets are unknown people not checked within 30 days`() {
+	fun `default targets are people without a known upload not checked within 30 days`() {
 		follower(1) // unknown, never checked
 		follower(2, checkedAt = NOW.minus(31, ChronoUnit.DAYS)) // unknown, stale check
 		follower(3, checkedAt = NOW.minus(29, ChronoUnit.DAYS)) // unknown, recently checked
 		follower(4, lastUploadAt = NOW) // known upload
-		follower(5, quietSince = NOW) // confirmed quiet
+		follower(5, quietSince = NOW) // quiet only inferred from the feed, never checked
+		follower(6, quietSince = NOW, checkedAt = NOW.minus(10, ChronoUnit.DAYS)) // confirmed quiet by a recent check
 
-		assertEquals(listOf(1L, 2L), service.defaultTargets().sorted())
+		assertEquals(listOf(1L, 2L, 5L), service.defaultTargets().sorted())
 	}
 
 	companion object {

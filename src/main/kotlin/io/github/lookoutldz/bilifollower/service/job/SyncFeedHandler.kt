@@ -101,6 +101,14 @@ class SyncFeedHandler(
 			}
 			val since = Instant.ofEpochSecond(oldestSeen)
 			val seen = seenSince(latest, since)
+			if (since.isAfter(clock.instant().minus(MIN_COVERAGE))) {
+				return finished(
+					ctx,
+					"feed exhausted at ${day(since)}, coverage too short",
+					"已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）。B 站动态流只覆盖到 ${day(since)}，覆盖时间太短，未标记长期未更新的人，更早的投稿需用「补全活跃度未知的人」查询",
+					done,
+				)
+			}
 			persister.markQuietSince(since, seen)
 			return finished(
 				ctx,
@@ -143,6 +151,9 @@ class SyncFeedHandler(
 
 	private companion object {
 		const val MAX_PAGES = 200
+
+		/** A feed that runs out covering less than this says too little about who is quiet. */
+		val MIN_COVERAGE: Duration = Duration.ofDays(3)
 
 		/** Bilibili's time zone; dates shown to the user are in it. */
 		val ZONE: ZoneId = ZoneId.of("Asia/Shanghai")

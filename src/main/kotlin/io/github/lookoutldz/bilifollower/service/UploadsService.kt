@@ -31,11 +31,14 @@ class UploadsService(
 		persister.saveUploads(mid, uploads, clock.instant())
 	}
 
-	/** FETCH_UPLOADS default targets: nobody knows their last upload and they were not checked in the last 30 days. */
+	/**
+	 * FETCH_UPLOADS default targets: no known last upload and not checked in the last 30 days. A `quietSince` alone
+	 * does not exclude anyone: a feed sync may have inferred it from Bilibili's short feed history.
+	 */
 	fun defaultTargets(): List<Long> {
 		val staleBefore = clock.instant().minus(RECHECK_AFTER)
 		return followers.findAll()
-			.filter { it.lastUploadAt == null && it.quietSince == null }
+			.filter { it.lastUploadAt == null }
 			.filter { f -> f.uploadsCheckedAt.let { it == null || it.isBefore(staleBefore) } }
 			.map { it.mid }
 	}
