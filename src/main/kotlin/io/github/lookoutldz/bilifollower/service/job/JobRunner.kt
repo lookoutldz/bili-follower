@@ -105,24 +105,20 @@ class JobRunner(
 	}
 
 	/** PAUSED or STOPPED_RISK (gate no longer stopped) → QUEUED; withdraws a pause not yet applied to the current job. */
-	fun resume(id: Long): Job {
-		val job = control {
-			val job = load(id)
-			when {
-				id == currentId && requested == JobStatus.PAUSED -> {
-					requested = null
-					job
-				}
-				job.status == JobStatus.PAUSED -> persister.update(id) { it.status = JobStatus.QUEUED }
-				job.status == JobStatus.STOPPED_RISK -> {
-					if (gate.status().mode == GateMode.STOPPED) throw BadRequestException("请先在风控提示中点「恢复」，再继续任务")
-					persister.update(id) { it.status = JobStatus.QUEUED }
-				}
-				else -> throw BadRequestException("当前状态不能继续")
+	fun resume(id: Long): Job = control {
+		val job = load(id)
+		when {
+			id == currentId && requested == JobStatus.PAUSED -> {
+				requested = null
+				job
 			}
+			job.status == JobStatus.PAUSED -> persister.update(id) { it.status = JobStatus.QUEUED }
+			job.status == JobStatus.STOPPED_RISK -> {
+				if (gate.status().mode == GateMode.STOPPED) throw BadRequestException("请先在风控提示中点「恢复」，再继续任务")
+				persister.update(id) { it.status = JobStatus.QUEUED }
+			}
+			else -> throw BadRequestException("当前状态不能继续")
 		}
-		waiter.wake()
-		return job
 	}
 
 	/** Unfinished jobs → CANCELLED now; the current job is cancelled after its step. */
@@ -314,8 +310,13 @@ class JobRunner(
 		return false
 	}
 
+	/**
+	 * Runs a control [action] under [controlLock], then wakes the runner: a pause/cancel of the current job ends its
+	 * wait at once, and a resumed job is picked up by an idle runner.
+	 */
 	private fun control(action: () -> Job): Job {
 		val job = controlLock.withLock(action)
+		waiter.wake()
 		emit(job)
 		return job
 	}

@@ -51,6 +51,7 @@ class JobRunnerTest @Autowired constructor(
 	/** Never sleeps: a wait after [wake] returns WOKEN; otherwise it is recorded, advances the clock, runs [onAwait]. */
 	private class FakeWaiter(private val clock: MutableClock) : Waiter {
 		val waits = mutableListOf<Duration>()
+		var wakes = 0
 		var onAwait: (Duration) -> Unit = {}
 		private var woken = false
 
@@ -66,6 +67,7 @@ class JobRunnerTest @Autowired constructor(
 		}
 
 		override fun wake() {
+			wakes++
 			woken = true
 		}
 	}
@@ -301,6 +303,8 @@ class JobRunnerTest @Autowired constructor(
 
 		runner.runOnce()
 
+		assertEquals(1, waiter.wakes, "pausing the current job wakes the runner")
+
 		assertEquals(JobStatus.PAUSED, load(id).status)
 		assertEquals("1", load(id).cursor)
 		assertEquals(listOf(null, "1"), handler.cursors)
@@ -483,6 +487,47 @@ class JobRunnerTest @Autowired constructor(
 
 		assertEquals(JobStatus.DONE, load(secondId).status)
 		assertTrue(requireNotNull(load(secondId).startedAt) >= requireNotNull(load(firstId).finishedAt))
+	}
+
+	/** Starts a real runner with a 60 s pace, waits until its job finished one step and is in the pace wait. */
+	private fun withRunnerInLongPaceWait(block: (JobRunner, Long) -> Unit) {
+		settings.update(AppSettings(normalPaceMinSeconds = 60, normalPaceMaxSeconds = 60))
+		val realClock = Clock.systemUTC()
+		val handler = FakeHandler { StepOutcome.Progress(cursor = "x", doneDelta = 1) }
+		val runner = JobRunner(
+			persister, listOf(handler), TestGates.gate(realClock), settings, {}, realClock, ConditionWaiter(), Random(1),
+		)
+		try {
+			val id = queue(createdAt = realClock.instant())
+			runner.start()
+			awaitUntil(Duration.ofSeconds(5)) { load(id).done >= 1 }
+			block(runner, id)
+			assertEquals(1, handler.cursors.size)
+		} finally {
+			runner.stop()
+			settings.update(AppSettings())
+		}
+	}
+
+	private fun awaitUntil(limit: Duration, condition: () -> Boolean) {
+		val deadline = System.nanoTime() + limit.toNanos()
+		while (!condition() && System.nanoTime() < deadline) Thread.sleep(20)
+		assertTrue(condition(), "condition not met within $limit")
+	}
+
+	@Test
+	fun pauseEndsALongPaceWaitAtOnce() = withRunnerInLongPaceWait { runner, id ->
+		assertEquals(JobStatus.RUNNING, runner.pause(id).status)
+
+		awaitUntil(Duration.ofSeconds(2)) { load(id).status == JobStatus.PAUSED }
+	}
+
+	@Test
+	fun cancelEndsALongPaceWaitAtOnce() = withRunnerInLongPaceWait { runner, id ->
+		runner.cancel(id)
+
+		awaitUntil(Duration.ofSeconds(2)) { load(id).status == JobStatus.CANCELLED }
+		assertNotNull(load(id).finishedAt)
 	}
 
 	@Test
