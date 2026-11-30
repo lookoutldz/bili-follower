@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('@/router', () => ({ default: { push } }))
 
-import { ApiError, api } from './api'
+import { ApiError, api, apiBlob } from './api'
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -37,6 +37,19 @@ describe('api', () => {
     expect(new Headers(init.headers).get('X-Bili-Follower')).toBe('1')
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
     expect(init.body).toBe('{"a":1}')
+  })
+
+  it('FormData 体原样发送，不设置 Content-Type', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { total: 0 }))
+    const form = new FormData()
+    form.append('file', new Blob(['{}'], { type: 'application/json' }), 'a.json')
+
+    await api('/api/import/preview', { method: 'POST', body: form })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.body).toBe(form)
+    expect(new Headers(init.headers).get('Content-Type')).toBeNull()
+    expect(new Headers(init.headers).get('X-Bili-Follower')).toBe('1')
   })
 
   it('GET 拼接 query 并忽略 undefined/null', async () => {
@@ -97,5 +110,28 @@ describe('api', () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
 
     await expect(api('/api/auth/logout', { method: 'POST' })).resolves.toBeUndefined()
+  })
+
+  it('apiBlob 带自定义头，返回文件内容和 Content-Disposition 里的文件名', async () => {
+    fetchMock.mockResolvedValue(
+      new Response('{"followers":[]}', {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="bili-follower-20261130-1205.json"' },
+      }),
+    )
+
+    const { blob, filename } = await apiBlob('/api/export', 'bili-follower.json')
+
+    expect(filename).toBe('bili-follower-20261130-1205.json')
+    expect(await blob.text()).toBe('{"followers":[]}')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/export')
+    expect(new Headers(init.headers).get('X-Bili-Follower')).toBe('1')
+  })
+
+  it('apiBlob 失败时抛出带后端消息的 ApiError', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(500, { code: 'INTERNAL_ERROR', message: '导出失败' }))
+
+    await expect(apiBlob('/api/export', 'x.json')).rejects.toMatchObject({ status: 500, message: '导出失败' })
   })
 })

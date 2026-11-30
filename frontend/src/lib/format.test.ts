@@ -1,20 +1,32 @@
 import { describe, expect, it } from 'vitest'
 
-import { chunk, coverThumb, formatDate, hasFace, initialOf, lastSyncedText, lastUpdateText } from './format'
+import {
+  activityText,
+  averagePaceSeconds,
+  chunk,
+  coverThumb,
+  durationEstimateText,
+  filenameFromDisposition,
+  formatDate,
+  hasFace,
+  initialOf,
+  lastSyncedText,
+  lastUpdateText,
+} from './format'
 
 describe('lastUpdateText', () => {
   const now = new Date('2026-11-30T12:00:00Z')
 
   it('没有投稿时间时显示未知', () => {
-    expect(lastUpdateText(null, now)).toBe('最后更新：未知')
+    expect(lastUpdateText(null, null, now)).toBe('最后更新：未知')
   })
 
   it('按整天数显示相对时间', () => {
-    expect(lastUpdateText('2026-11-27T08:00:00Z', now)).toBe('最后更新：3 天前')
+    expect(lastUpdateText('2026-11-27T08:00:00Z', null, now)).toBe('最后更新：3 天前')
   })
 
   it('不足一天显示今天', () => {
-    expect(lastUpdateText('2026-11-30T02:00:00Z', now)).toBe('最后更新：今天')
+    expect(lastUpdateText('2026-11-30T02:00:00Z', null, now)).toBe('最后更新：今天')
   })
 })
 
@@ -82,5 +94,68 @@ describe('lastSyncedText', () => {
 
   it('超过一天显示具体时间', () => {
     expect(lastSyncedText(new Date(2026, 10, 28, 9, 5, 0).toISOString(), now)).toBe('上次同步：2026-11-28 09:05')
+  })
+})
+
+describe('activityText', () => {
+  const now = new Date('2026-11-30T12:00:00Z')
+
+  it('有最后投稿时间时显示几天前，忽略 quietSince', () => {
+    expect(activityText('2026-11-20T12:00:00Z', '2026-01-01T00:00:00Z', now)).toBe('10 天前')
+  })
+
+  it('没有投稿时间但有 quietSince 时显示超过 N 天未更新', () => {
+    expect(activityText(null, '2026-06-03T18:00:00Z', now)).toBe('超过 179 天未更新')
+  })
+
+  it('两者都没有时显示未知', () => {
+    expect(activityText(null, null, now)).toBe('未知')
+  })
+
+  it('卡片文案带前缀', () => {
+    expect(lastUpdateText(null, '2026-11-20T12:00:00Z', now)).toBe('最后更新：超过 10 天未更新')
+  })
+})
+
+describe('averagePaceSeconds', () => {
+  it('没有设置时使用默认节奏的平均间隔', () => {
+    expect(averagePaceSeconds('NORMAL', null)).toBe(5.5)
+    expect(averagePaceSeconds('NIGHT', null)).toBe(60)
+  })
+
+  it('有设置时取设置里的最小与最大值的平均', () => {
+    const settings = { normalPaceMinSeconds: 2, normalPaceMaxSeconds: 4, nightPaceMinSeconds: 40, nightPaceMaxSeconds: 120 }
+    expect(averagePaceSeconds('NORMAL', settings)).toBe(3)
+    expect(averagePaceSeconds('NIGHT', settings)).toBe(80)
+  })
+})
+
+describe('durationEstimateText', () => {
+  it('不足一小时按分钟显示，至少 1 分钟', () => {
+    expect(durationEstimateText(100, 5.5)).toBe('约 10 分钟')
+    expect(durationEstimateText(3, 5.5)).toBe('约 1 分钟')
+  })
+
+  it('一小时以上按小时显示，保留一位小数', () => {
+    expect(durationEstimateText(100, 60)).toBe('约 1.7 小时')
+    expect(durationEstimateText(120, 60)).toBe('约 2 小时')
+    expect(durationEstimateText(1000, 60)).toBe('约 17 小时')
+  })
+
+  it('人数为 0 时不显示估算', () => {
+    expect(durationEstimateText(0, 60)).toBe('')
+  })
+})
+
+describe('filenameFromDisposition', () => {
+  it('取出 Content-Disposition 里的文件名', () => {
+    expect(filenameFromDisposition('attachment; filename="bili-follower-20261130-1205.json"', 'x.json')).toBe(
+      'bili-follower-20261130-1205.json',
+    )
+  })
+
+  it('没有文件名时使用默认值', () => {
+    expect(filenameFromDisposition(null, 'bili-follower.json')).toBe('bili-follower.json')
+    expect(filenameFromDisposition('attachment', 'bili-follower.json')).toBe('bili-follower.json')
   })
 })

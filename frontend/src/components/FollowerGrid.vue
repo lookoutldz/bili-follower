@@ -17,6 +17,8 @@ const props = defineProps<{
   error: Error | null
   hasMore: boolean
   loadingMore: boolean
+  /** 加载下一页失败：底部显示重试行，不再自动加载。 */
+  loadMoreFailed?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -61,9 +63,9 @@ const rows = computed(() =>
 
 // 滚动接近底部时加载下一页
 watch(
-  () => [rows.value.at(-1)?.index ?? -1, rowCount.value, props.hasMore, props.loadingMore] as const,
-  ([last, count, hasMore, loadingMore]) => {
-    if (hasMore && !loadingMore && last >= count - 2) emit('loadMore')
+  () => [rows.value.at(-1)?.index ?? -1, rowCount.value, props.hasMore, props.loadingMore, props.loadMoreFailed] as const,
+  ([last, count, hasMore, loadingMore, failed]) => {
+    if (hasMore && !loadingMore && !failed && last >= count - 2) emit('loadMore')
   },
 )
 
@@ -120,6 +122,18 @@ const gridStyle = computed(() => ({
             @dragend="emit('cardDragend')"
           />
         </template>
+        <div
+          v-else-if="loadMoreFailed && !loadingMore"
+          role="alert"
+          class="col-span-full flex h-24 items-center justify-center gap-3 rounded-2xl border border-dashed text-sm text-muted-foreground"
+        >
+          <AlertCircleIcon class="size-4 text-destructive" />
+          加载失败，
+          <Button variant="outline" size="sm" @click="emit('loadMore')">
+            <RotateCwIcon />
+            重试
+          </Button>
+        </div>
         <template v-else>
           <FollowerCardSkeleton v-for="i in columns" :key="i" />
         </template>

@@ -1,5 +1,6 @@
 import router from '@/router'
 
+import { filenameFromDisposition } from './format'
 import type { ErrorBody } from './types'
 
 export class ApiError extends Error {
@@ -76,13 +77,16 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message, retryAfterSeconds)
 }
 
-export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+async function request(path: string, init: ApiInit = {}): Promise<Response> {
   const method = (init.method ?? 'GET').toUpperCase()
   // 每个请求都带上自定义头（GET 也要），后端据此拒绝其他网站发起的请求
   const headers = new Headers({ 'X-Bili-Follower': '1' })
 
-  let body: string | undefined
-  if (init.body !== undefined) {
+  let body: BodyInit | undefined
+  if (init.body instanceof FormData) {
+    // 不设置 Content-Type，由浏览器带上 multipart 边界
+    body = init.body
+  } else if (init.body !== undefined) {
     headers.set('Content-Type', 'application/json')
     body = JSON.stringify(init.body)
   }
@@ -97,10 +101,21 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     if (isRiskCode(error.code)) notifyRisk(error)
     throw error
   }
+  return response
+}
 
+export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+  const response = await request(path, init)
   if (response.status === 204) return undefined as T
   const text = await response.text()
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** 下载文件：返回内容和 Content-Disposition 里的文件名（取不到时用 fallbackName）。 */
+export async function apiBlob(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await request(path)
+  const filename = filenameFromDisposition(response.headers.get('Content-Disposition'), fallbackName)
+  return { blob: await response.blob(), filename }
 }
 
 /** 把 B 站图片地址的 http:// 升级为 https://。 */

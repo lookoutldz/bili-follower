@@ -1,5 +1,6 @@
 /* 主题变量：映射 shadcn-vue 的 CSS 变量到 bili-follower 的色板。强调色为 B 站粉 #FB7299。 */
 :root {
+  color-scheme: light;
   --background: #fbfbfc;
   --foreground: #18191c;
   --card: #ffffff;
@@ -35,6 +36,8 @@
 }
 
 .dark {
+  /* 原生滚动条、复选框、数字输入框跟随深色 */
+  color-scheme: dark;
   --background: #17181a;
   --foreground: #e3e5e7;
   --card: #1f2023;

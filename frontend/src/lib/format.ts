@@ -1,5 +1,7 @@
 /** 卡片与抽屉共用的纯格式化函数。不依赖 api.ts，避免与 router 的循环引用。 */
 
+import type { AppSettings, JobPace } from './types'
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export const EMPTY_SIGN = '这个人很神秘，什么都没写'
@@ -11,8 +13,69 @@ export function daysAgoText(iso: string | null, now: Date = new Date()): string 
   return days === 0 ? '今天' : `${days} 天前`
 }
 
-export function lastUpdateText(lastUploadAt: string | null, now: Date = new Date()): string {
-  return `最后更新：${daysAgoText(lastUploadAt, now)}`
+/**
+ * 活跃度：有最后投稿时间时为「x 天前」；否则有 quietSince（确认从这天起没有投稿）时为「超过 N 天未更新」；
+ * 都没有为「未知」。
+ */
+export function activityText(
+  lastUploadAt: string | null,
+  quietSince: string | null,
+  now: Date = new Date(),
+): string {
+  if (lastUploadAt) return daysAgoText(lastUploadAt, now)
+  if (!quietSince) return '未知'
+  const days = Math.max(0, Math.floor((now.getTime() - new Date(quietSince).getTime()) / DAY_MS))
+  return `超过 ${days} 天未更新`
+}
+
+export function lastUpdateText(
+  lastUploadAt: string | null,
+  quietSince: string | null,
+  now: Date = new Date(),
+): string {
+  return `最后更新：${activityText(lastUploadAt, quietSince, now)}`
+}
+
+type PaceSettings = Pick<
+  AppSettings,
+  'normalPaceMinSeconds' | 'normalPaceMaxSeconds' | 'nightPaceMinSeconds' | 'nightPaceMaxSeconds'
+>
+
+const DEFAULT_PACE: PaceSettings = {
+  normalPaceMinSeconds: 3,
+  normalPaceMaxSeconds: 8,
+  nightPaceMinSeconds: 30,
+  nightPaceMaxSeconds: 90,
+}
+
+/** 某种节奏下两次请求的平均间隔（秒）；设置还没加载时用后端默认值。 */
+export function averagePaceSeconds(pace: JobPace, settings: PaceSettings | null | undefined): number {
+  const s = settings ?? DEFAULT_PACE
+  return pace === 'NIGHT'
+    ? (s.nightPaceMinSeconds + s.nightPaceMaxSeconds) / 2
+    : (s.normalPaceMinSeconds + s.normalPaceMaxSeconds) / 2
+}
+
+/** 任务耗时估算：人数 × 平均间隔。不足一小时为「约 X 分钟」，否则「约 X 小时」（10 小时内保留一位小数）。 */
+export function durationEstimateText(count: number, averageSeconds: number): string {
+  if (count <= 0) return ''
+  const seconds = count * averageSeconds
+  const minutes = Math.max(1, Math.ceil(seconds / 60))
+  if (minutes < 60) return `约 ${minutes} 分钟`
+  const hours = seconds / 3600
+  const shown = hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours)
+  return `约 ${shown} 小时`
+}
+
+/** 从 Content-Disposition 里取文件名，取不到时用 fallback。 */
+export function filenameFromDisposition(header: string | null, fallback: string): string {
+  const match = header?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
+  if (!match) return fallback
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
 }
 
 export function formatDate(iso: string | null): string {

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { BadgeCheckIcon, ExternalLinkIcon, FilmIcon } from '@lucide/vue'
-import { useQuery } from '@tanstack/vue-query'
+import { BadgeCheckIcon, ExternalLinkIcon, FilmIcon, RefreshCwIcon } from '@lucide/vue'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed } from 'vue'
+import { toast } from 'vue-sonner'
 
 import FollowerBadges from '@/components/FollowerBadges.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Sheet,
   SheetContent,
@@ -16,7 +17,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { useGroups } from '@/composables/useGroups'
 import { api } from '@/lib/api'
-import { coverThumb, daysAgoText, EMPTY_SIGN, formatDate } from '@/lib/format'
+import { activityText, coverThumb, EMPTY_SIGN, formatDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import type { Follower } from '@/lib/types'
 import { SPECIAL_TAG_ID } from '@/lib/types'
 
@@ -42,6 +44,20 @@ const groupNames = computed(() => {
     .map((id) => names.get(id) ?? `分组 ${id}`)
   return list.length ? list : ['未分组']
 })
+
+// 单独查这个人的投稿（一次 B 站请求），完成后更新抽屉和列表
+const queryClient = useQueryClient()
+const refresh = useMutation({
+  mutationFn: (target: number) => api<Follower>(`/api/followers/${target}/uploads:refresh`, { method: 'POST' }),
+  onSuccess: (updated) => {
+    queryClient.setQueryData(['follower', updated.mid], updated)
+    void queryClient.invalidateQueries({ queryKey: ['followers'] })
+    void queryClient.invalidateQueries({ queryKey: ['pending-unfollows'] })
+    toast.success(updated.recentVideos.length ? `已刷新「${updated.uname}」的投稿` : `「${updated.uname}」还没有投稿`)
+  },
+  onError: (error) => toast.error('刷新投稿失败', { description: error.message }),
+})
+const refreshing = computed(() => refresh.isPending.value && refresh.variables.value === mid.value)
 
 function close(open: boolean): void {
   if (!open) follower.value = null
@@ -123,15 +139,29 @@ function close(open: boolean): void {
             <div class="rounded-xl bg-muted/60 px-3 py-2.5">
               <dt class="text-xs text-muted-foreground">最后更新</dt>
               <dd class="mt-0.5 font-medium tabular-nums">
-                {{ daysAgoText(shown.lastUploadAt) }}
+                {{ activityText(shown.lastUploadAt, shown.quietSince) }}
               </dd>
             </div>
           </dl>
 
           <section>
-            <h3 class="mb-2 flex items-baseline justify-between text-xs text-muted-foreground">
-              <span>最近投稿</span>
-              <span v-if="shown.recentVideos.length" class="tabular-nums">{{ shown.recentVideos.length }} 个</span>
+            <h3 class="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>
+                最近投稿
+                <span v-if="shown.recentVideos.length" class="ml-1 tabular-nums">{{ shown.recentVideos.length }} 个</span>
+              </span>
+              <Button
+                variant="ghost"
+                size="xs"
+                class="-mr-2 text-muted-foreground"
+                :disabled="refreshing"
+                :aria-busy="refreshing"
+                title="从 B 站重新获取这个人的投稿"
+                @click="refresh.mutate(shown.mid)"
+              >
+                <RefreshCwIcon :class="cn(refreshing && 'animate-spin')" />
+                {{ refreshing ? '刷新中…' : '刷新投稿' }}
+              </Button>
             </h3>
             <div v-if="detail.isLoading.value" class="flex flex-col gap-3">
               <div v-for="i in 3" :key="i" class="flex gap-3">

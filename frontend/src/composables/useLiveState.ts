@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { connectEvents } from '@/lib/events'
 import { queryClient } from '@/lib/queryClient'
-import type { GateStatus, Job, JobStatus } from '@/lib/types'
+import type { GateStatus, Job, JobStatus, JobType } from '@/lib/types'
 
 const TERMINAL: ReadonlySet<JobStatus> = new Set(['DONE', 'FAILED', 'CANCELLED'])
 const ACTIVE: ReadonlySet<JobStatus> = new Set(['RUNNING', 'COOLDOWN', 'QUEUED'])
@@ -26,6 +26,11 @@ function create() {
     active.sort((a, b) => Number(b.status !== 'QUEUED') - Number(a.status !== 'QUEUED') || a.id - b.id)
     return active[0] ?? null
   })
+
+  // 有未结束任务的类型：后端不允许同类任务并行，入口按钮据此禁用
+  const unfinishedTypes = computed<ReadonlySet<JobType>>(
+    () => new Set([...jobs.value.values()].filter((j) => !isTerminal(j.status)).map((j) => j.type)),
+  )
 
   function refreshData(): void {
     for (const key of ['followers', 'follower', 'groups', 'pending-unfollows']) {
@@ -83,7 +88,7 @@ function create() {
     close = null
   }
 
-  return { jobs, gate, activeJob, loaded, applyJob, start, stop }
+  return { jobs, gate, activeJob, unfinishedTypes, loaded, applyJob, start, stop }
 }
 
 export function useLiveState() {

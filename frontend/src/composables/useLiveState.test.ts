@@ -72,6 +72,19 @@ describe('useLiveState', () => {
     expect(keys).toEqual(['follower', 'followers', 'groups', 'pending-unfollows'])
   })
 
+  it('unfinishedTypes 列出还有未结束任务的类型（暂停与风控停止也算）', async () => {
+    const live = await fresh()
+    live.start()
+
+    handlers.job(job({ id: 1, type: 'UNFOLLOW', status: 'PAUSED' }))
+    handlers.job(job({ id: 2, type: 'SYNC_FEED', status: 'DONE' }))
+    handlers.job(job({ id: 3, type: 'FETCH_UPLOADS', status: 'STOPPED_RISK' }))
+    expect([...live.unfinishedTypes.value].sort()).toEqual(['FETCH_UPLOADS', 'UNFOLLOW'])
+
+    handlers.job(job({ id: 1, type: 'UNFOLLOW', status: 'CANCELLED' }))
+    expect([...live.unfinishedTypes.value]).toEqual(['FETCH_UPLOADS'])
+  })
+
   it('重连拉取的快照不会覆盖拉取期间收到的更新事件', async () => {
     const live = await fresh()
     live.start()

@@ -27,7 +27,8 @@ const emit = defineEmits<{
 const videos = computed(() => props.follower.recentVideos.slice(0, 3))
 const sign = computed(() => props.follower.sign.trim())
 const followedOn = computed(() => formatDate(props.follower.followedAt))
-const lastUpdate = computed(() => lastUpdateText(props.follower.lastUploadAt))
+const lastUpdate = computed(() => lastUpdateText(props.follower.lastUploadAt, props.follower.quietSince))
+const activityKnown = computed(() => !!props.follower.lastUploadAt || !!props.follower.quietSince)
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.target !== event.currentTarget) return
@@ -138,7 +139,7 @@ function onKeydown(event: KeyboardEvent): void {
       class="mt-3 flex items-center justify-between gap-1 border-t pt-3 text-[11px] leading-4 whitespace-nowrap text-muted-foreground tabular-nums"
     >
       <span class="truncate">{{ followedOn ? `关注于 ${followedOn}` : '关注时间未知' }}</span>
-      <span :class="['shrink-0', !follower.lastUploadAt && 'opacity-70']">{{ lastUpdate }}</span>
+      <span :class="['shrink-0', !activityKnown && 'opacity-70']">{{ lastUpdate }}</span>
     </footer>
   </article>
 </template>

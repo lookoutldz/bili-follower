@@ -2,6 +2,7 @@
 import {
   ArrowDownUpIcon,
   ChevronDownIcon,
+  ClapperboardIcon,
   FolderInputIcon,
   FolderMinusIcon,
   FolderPlusIcon,
@@ -21,6 +22,7 @@ import FollowerGrid from '@/components/FollowerGrid.vue'
 import GroupDialogs from '@/components/GroupDialogs.vue'
 import GroupSidebar from '@/components/GroupSidebar.vue'
 import SelectionBar from '@/components/SelectionBar.vue'
+import StartJobDialog from '@/components/StartJobDialog.vue'
 import SyncButton from '@/components/SyncButton.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -36,12 +38,13 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useFollowerFilters } from '@/composables/useFollowerFilters'
 import { useGroups } from '@/composables/useGroups'
+import { useLiveState } from '@/composables/useLiveState'
 import { useMemberActions } from '@/composables/useMemberActions'
 import { useSelection } from '@/composables/useSelection'
 import { api } from '@/lib/api'
 import { groupForScope, groupKey, scopeOf, type GroupAction } from '@/lib/groups'
 import { selectionAfterAction } from '@/lib/members'
-import type { Follower, FollowerSort, Group, PageResponse } from '@/lib/types'
+import type { Follower, FollowerSort, Group, Job, JobPace, PageResponse } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 100
@@ -228,6 +231,65 @@ function onDrop(group: Group): void {
   void changeMembers(group.kind === 'CUSTOM' ? 'move' : 'add', group, mids)
 }
 
+// ---- 获取视频（后台任务）----
+type VideoJobType = 'SYNC_FEED' | 'FETCH_UPLOADS'
+
+const live = useLiveState()
+// 关闭弹窗时保留类型，避免关闭动画里标题变空
+const videoJob = ref<VideoJobType>('SYNC_FEED')
+const videoJobOpen = ref(false)
+
+const videoJobs: Record<VideoJobType, { title: string; menu: string; hint: string; description: string }> = {
+  SYNC_FEED: {
+    title: '从关注动态获取最近视频',
+    menu: '从关注动态获取',
+    hint: '翻关注动态，一次拿到所有人的近期视频',
+    description: '按页翻阅你的关注动态，收集每个人最近的视频。动态里没出现的人会标记为长期未更新。请求次数少，推荐先用这个。',
+  },
+  FETCH_UPLOADS: {
+    title: '补全活跃度未知的人',
+    menu: '补全活跃度未知的人（逐个查询，较慢）',
+    hint: '逐个查询动态里没覆盖到的人',
+    description: '逐个查询还不知道活跃度的人的投稿列表，每人一次请求。人多时耗时较长，可以选夜间慢速挂着。',
+  },
+}
+
+function runVideoJob(pace: JobPace): Promise<Job> {
+  return api<Job>('/api/jobs', { method: 'POST', body: { type: videoJob.value, pace, params: {} } })
+}
+
+// 首次同步后本地还没有任何视频时，提示一次从动态获取（关闭或开始后不再出现）
+const FEED_PROMPT_KEY = 'bf.feedPromptDismissed'
+function readDismissed(): boolean {
+  try {
+    return localStorage.getItem(FEED_PROMPT_KEY) !== null
+  } catch {
+    return false
+  }
+}
+const feedPromptDismissed = ref(readDismissed())
+function dismissFeedPrompt(): void {
+  feedPromptDismissed.value = true
+  try {
+    localStorage.setItem(FEED_PROMPT_KEY, '1')
+  } catch {
+    // 无法写入时本次会话内仍然隐藏
+  }
+}
+const showFeedPrompt = computed(() => {
+  if (feedPromptDismissed.value || filtering.value || live.unfinishedTypes.value.has('SYNC_FEED')) return false
+  const first = list.data.value?.pages[0]?.items ?? []
+  return first.length > 0 && first.every((f) => f.recentVideos.length === 0 && !f.lastUploadAt && !f.quietSince)
+})
+
+function openVideoJob(type: VideoJobType): void {
+  videoJob.value = type
+  videoJobOpen.value = true
+}
+function onVideoJobStarted(job: Job): void {
+  if (job.type === 'SYNC_FEED') dismissFeedPrompt()
+}
+
 // ---- 分组管理与抽屉 ----
 const groupAction = ref<GroupAction | null>(null)
 const drawer = ref<Follower | null>(null)
@@ -268,7 +330,7 @@ const title = computed(() => active.value?.name ?? (groupsQuery.isLoading.value 
           </span>
         </div>
 
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
           <label
             class="flex h-9 w-60 items-center gap-2 rounded-xl border bg-card px-3 text-sm transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
           >
@@ -350,6 +412,30 @@ const title = computed(() => active.value?.name ?? (groupsQuery.isLoading.value 
             </DropdownMenuContent>
           </DropdownMenu>
 
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button variant="outline" class="h-9 rounded-xl bg-card px-3">
+                <ClapperboardIcon />
+                获取视频
+                <ChevronDownIcon class="opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" class="w-72">
+              <DropdownMenuItem
+                v-for="(job, type) in videoJobs"
+                :key="type"
+                :disabled="live.unfinishedTypes.value.has(type)"
+                class="flex-col items-start gap-0.5 py-2"
+                @select="openVideoJob(type)"
+              >
+                <span class="text-sm">{{ job.menu }}</span>
+                <span class="text-xs text-muted-foreground">
+                  {{ live.unfinishedTypes.value.has(type) ? '已有同类任务未完成，可在任务页查看' : job.hint }}
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
           <SyncButton />
         </div>
 
@@ -375,6 +461,26 @@ const title = computed(() => active.value?.name ?? (groupsQuery.isLoading.value 
         </div>
       </header>
 
+      <div
+        v-if="showFeedPrompt"
+        class="mx-6 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-primary/20 bg-accent/70 py-3 pr-3 pl-4"
+        role="status"
+      >
+        <div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+          <ClapperboardIcon class="size-4.5" />
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-medium">要从关注动态获取最近视频吗？</div>
+          <p class="text-xs text-muted-foreground">卡片上就能看到每个人最近发了什么、多久没更新。在后台执行，随时可以暂停。</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <Button size="sm" class="h-8 rounded-lg px-3" @click="openVideoJob('SYNC_FEED')">获取最近视频</Button>
+          <Button variant="ghost" size="icon-sm" aria-label="不再提示" title="不再提示" @click="dismissFeedPrompt">
+            <XIcon />
+          </Button>
+        </div>
+      </div>
+
       <FollowerGrid
         :key="listKey"
         class="min-h-0 flex-1"
@@ -384,6 +490,7 @@ const title = computed(() => active.value?.name ?? (groupsQuery.isLoading.value 
         :error="list.isError.value && items.length === 0 ? list.error.value : null"
         :has-more="list.hasNextPage.value"
         :loading-more="list.isFetchingNextPage.value"
+        :load-more-failed="list.isFetchNextPageError.value"
         @load-more="loadMore"
         @retry="list.refetch()"
         @toggle="toggle"
@@ -490,5 +597,15 @@ const title = computed(() => active.value?.name ?? (groupsQuery.isLoading.value 
 
     <GroupDialogs v-model:action="groupAction" @created="onGroupCreated" @deleted="onGroupDeleted" />
     <FollowerDrawer v-model:follower="drawer" />
+
+    <StartJobDialog
+      v-model:open="videoJobOpen"
+      :title="videoJobs[videoJob].title"
+      :count="null"
+      :run="runVideoJob"
+      @started="onVideoJobStarted"
+    >
+      {{ videoJobs[videoJob].description }}
+    </StartJobDialog>
   </div>
 </template>

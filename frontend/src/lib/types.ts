@@ -104,3 +104,27 @@ export interface Job {
   finishedAt: string | null
   cooldownUntil: string | null
 }
+
+export interface AppSettings {
+  normalPaceMinSeconds: number
+  normalPaceMaxSeconds: number
+  nightPaceMinSeconds: number
+  nightPaceMaxSeconds: number
+  feedLookbackDays: number
+  relationWriteCap: number
+  cooldownBaseMinutes: number
+  cooldownMaxMinutes: number
+  maxConsecutiveHits: number
+}
+
+export interface ImportPreviewItem {
+  mid: number
+  uname: string
+  alreadyFollowing: boolean
+}
+
+export interface ImportPreview {
+  items: ImportPreviewItem[]
+  total: number
+  alreadyFollowing: number
+}

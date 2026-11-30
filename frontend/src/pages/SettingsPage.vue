@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { MonitorIcon, MoonIcon, SunIcon } from '@lucide/vue'
+import { DownloadIcon, MonitorIcon, MoonIcon, SunIcon, UploadIcon } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useRouter } from 'vue-router'
 
+import ImportDialog from '@/components/ImportDialog.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import {
   AlertDialog,
@@ -17,10 +19,14 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useAppSettings } from '@/composables/useAppSettings'
 import { useMe } from '@/composables/useMe'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
-import { api } from '@/lib/api'
+import { api, apiBlob } from '@/lib/api'
+import type { AppSettings } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const router = useRouter()
@@ -41,6 +47,161 @@ const logout = useMutation({
     await router.push('/login')
   },
   onError: (error) => toast.error(error.message),
+})
+
+// ---- 后台任务设置：每张卡片单独保存，只提交自己的字段 ----
+type Key = keyof AppSettings
+
+interface Field {
+  key: Key
+  label: string
+  unit: string
+  min: number
+  max?: number
+}
+
+interface Section {
+  id: string
+  title: string
+  description: string
+  fields: Field[]
+  /** 与后端一致的跨字段规则，返回错误文案。 */
+  check?: (d: Record<Key, number>) => string | null
+}
+
+const sections: Section[] = [
+  {
+    id: 'pace',
+    title: '请求节奏',
+    description: '后台任务每两次请求之间随机等待的秒数。间隔越长越不容易触发风控。',
+    fields: [
+      { key: 'normalPaceMinSeconds', label: '正常节奏 · 最短', unit: '秒', min: 1 },
+      { key: 'normalPaceMaxSeconds', label: '正常节奏 · 最长', unit: '秒', min: 1 },
+      { key: 'nightPaceMinSeconds', label: '夜间慢速 · 最短', unit: '秒', min: 1 },
+      { key: 'nightPaceMaxSeconds', label: '夜间慢速 · 最长', unit: '秒', min: 1 },
+    ],
+    check: (d) =>
+      d.normalPaceMinSeconds > d.normalPaceMaxSeconds
+        ? '正常节奏的最短间隔不能大于最长间隔'
+        : d.nightPaceMinSeconds > d.nightPaceMaxSeconds
+          ? '夜间慢速的最短间隔不能大于最长间隔'
+          : null,
+  },
+  {
+    id: 'feed',
+    title: '动态回溯',
+    description: '从关注动态获取视频时往回翻多少天。这段时间里没发过视频的人会标记为长期未更新。',
+    fields: [{ key: 'feedLookbackDays', label: '回溯天数', unit: '天', min: 1, max: 730 }],
+  },
+  {
+    id: 'cap',
+    title: '单次上限',
+    description: '一次取关或导入关注任务最多处理的人数，超出的部分留到下次。',
+    fields: [{ key: 'relationWriteCap', label: '单次取关 / 关注上限', unit: '人', min: 1, max: 500 }],
+  },
+  {
+    id: 'cooldown',
+    title: '风控冷却',
+    description: '触发 B 站风控后暂停所有请求。连续触发时冷却时长翻倍，直到最长时长；达到停止次数后需要手动恢复。',
+    fields: [
+      { key: 'cooldownBaseMinutes', label: '首次冷却', unit: '分钟', min: 1 },
+      { key: 'cooldownMaxMinutes', label: '最长冷却', unit: '分钟', min: 1 },
+      { key: 'maxConsecutiveHits', label: '连续触发几次后停止', unit: '次', min: 1 },
+    ],
+    check: (d) => (d.cooldownBaseMinutes > d.cooldownMaxMinutes ? '首次冷却不能大于最长冷却' : null),
+  },
+]
+
+const settings = useAppSettings()
+const draft = reactive({} as Record<Key, number>)
+const saving = ref<string | null>(null)
+
+function rangeHint(field: Field): string {
+  return field.max === undefined ? `至少 ${field.min}` : `${field.min}–${field.max}`
+}
+
+function fieldError(field: Field): string | null {
+  const value = draft[field.key]
+  if (value === undefined) return null
+  if (!Number.isInteger(value)) return `${field.label}需要填整数`
+  if (value < field.min || (field.max !== undefined && value > field.max)) {
+    return `${field.label}的范围是 ${rangeHint(field)}`
+  }
+  return null
+}
+
+function sectionError(section: Section): string | null {
+  for (const field of section.fields) {
+    const error = fieldError(field)
+    if (error) return error
+  }
+  return section.check?.(draft) ?? null
+}
+
+function isDirty(section: Section): boolean {
+  const saved = settings.data.value
+  return !!saved && section.fields.some((f) => draft[f.key] !== saved[f.key])
+}
+
+// 设置加载或更新后，同步没有在编辑的卡片；正在编辑的卡片保留输入
+watch(
+  () => settings.data.value,
+  (saved) => {
+    if (!saved) return
+    for (const section of sections) {
+      if (draft[section.fields[0].key] !== undefined && isDirty(section)) continue
+      for (const f of section.fields) draft[f.key] = saved[f.key]
+    }
+  },
+  { immediate: true },
+)
+
+function displayValue(key: Key): string | number {
+  const value = draft[key]
+  return value === undefined || Number.isNaN(value) ? '' : value
+}
+
+function setValue(key: Key, value: string | number): void {
+  draft[key] = value === '' ? Number.NaN : Number(value)
+}
+
+const save = useMutation({
+  mutationFn: (section: Section) => {
+    const body = { ...settings.data.value } as AppSettings
+    for (const f of section.fields) body[f.key] = draft[f.key]
+    return api<AppSettings>('/api/settings', { method: 'PUT', body })
+  },
+  onMutate: (section) => {
+    saving.value = section.id
+  },
+  onSuccess: (saved, section) => {
+    for (const f of section.fields) draft[f.key] = saved[f.key]
+    queryClient.setQueryData(['settings'], saved)
+    toast.success(`「${section.title}」已保存`)
+  },
+  onError: (error) => toast.error('保存失败', { description: error.message }),
+  onSettled: () => {
+    saving.value = null
+  },
+})
+
+// ---- 导入导出 ----
+const importOpen = ref(false)
+
+const exporting = useMutation({
+  mutationFn: () => apiBlob('/api/export', 'bili-follower.json'),
+  onSuccess: ({ blob, filename }) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    toast.success(`已导出 ${filename}`)
+  },
+  onError: (error) => toast.error('导出失败', { description: error.message }),
 })
 </script>
 
@@ -107,5 +268,83 @@ const logout = useMutation({
         </div>
       </CardContent>
     </Card>
+
+    <div class="mt-2 flex flex-col gap-1">
+      <h2 class="text-base font-semibold tracking-tight">后台任务</h2>
+      <p class="text-sm text-muted-foreground">取关、导入、获取视频等任务的节奏与风控策略。改动对之后的请求生效。</p>
+    </div>
+
+    <Card v-for="section in sections" :key="section.id">
+      <CardHeader>
+        <CardTitle>{{ section.title }}</CardTitle>
+        <CardDescription class="leading-5">{{ section.description }}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div v-if="settings.isLoading.value" class="grid gap-4 sm:grid-cols-2">
+          <Skeleton v-for="f in section.fields" :key="f.key" class="h-[60px] rounded-lg" />
+        </div>
+        <p v-else-if="settings.isError.value" class="text-sm text-destructive">
+          设置没有加载出来：{{ settings.error.value?.message }}
+        </p>
+        <div v-else class="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+          <label v-for="field in section.fields" :key="field.key" class="flex flex-col gap-1.5">
+            <span class="text-[13px] font-medium">{{ field.label }}</span>
+            <span class="relative">
+              <Input
+                type="number"
+                inputmode="numeric"
+                :min="field.min"
+                :max="field.max"
+                step="1"
+                :model-value="displayValue(field.key)"
+                :aria-invalid="fieldError(field) !== null"
+                class="h-9 rounded-lg pr-12 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                @update:model-value="(v) => setValue(field.key, v)"
+              />
+              <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+                {{ field.unit }}
+              </span>
+            </span>
+            <span class="text-xs text-muted-foreground tabular-nums">{{ rangeHint(field) }}</span>
+          </label>
+        </div>
+      </CardContent>
+      <CardFooter v-if="settings.data.value" class="gap-3">
+        <p
+          :class="cn('min-w-0 flex-1 text-[13px]', sectionError(section) ? 'text-destructive' : 'text-muted-foreground')"
+          :role="sectionError(section) ? 'alert' : undefined"
+        >
+          {{ sectionError(section) ?? (isDirty(section) ? '有未保存的修改' : '') }}
+        </p>
+        <Button
+          :disabled="!isDirty(section) || sectionError(section) !== null || saving !== null"
+          :aria-busy="saving === section.id"
+          @click="save.mutate(section)"
+        >
+          {{ saving === section.id ? '保存中…' : '保存' }}
+        </Button>
+      </CardFooter>
+    </Card>
+
+    <Card class="mb-4">
+      <CardHeader>
+        <CardTitle>数据</CardTitle>
+        <CardDescription class="leading-5">
+          把关注列表（含分组、签名与最近视频标题）导出为 JSON 文件；导入时可以从文件里挑选还没关注的人重新关注。
+        </CardDescription>
+      </CardHeader>
+      <CardContent class="flex flex-wrap gap-2">
+        <Button variant="outline" :disabled="exporting.isPending.value" @click="exporting.mutate()">
+          <DownloadIcon />
+          {{ exporting.isPending.value ? '正在导出…' : '导出' }}
+        </Button>
+        <Button variant="outline" @click="importOpen = true">
+          <UploadIcon />
+          导入
+        </Button>
+      </CardContent>
+    </Card>
+
+    <ImportDialog v-model:open="importOpen" />
   </div>
 </template>

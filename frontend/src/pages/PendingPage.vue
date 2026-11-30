@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { ListChecksIcon, RotateCwIcon, UndoIcon, UserMinusIcon } from '@lucide/vue'
+import { ListChecksIcon, LoaderCircleIcon, RotateCwIcon, UndoIcon, UserMinusIcon } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import FollowerCard from '@/components/FollowerCard.vue'
 import FollowerCardSkeleton from '@/components/FollowerCardSkeleton.vue'
 import FollowerDrawer from '@/components/FollowerDrawer.vue'
 import SelectionBar from '@/components/SelectionBar.vue'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import StartJobDialog from '@/components/StartJobDialog.vue'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { useAppSettings } from '@/composables/useAppSettings'
+import { useLiveState } from '@/composables/useLiveState'
 import { useMemberActions } from '@/composables/useMemberActions'
 import { useSelection } from '@/composables/useSelection'
 import { api } from '@/lib/api'
 import { CARD_GAP, CARD_MIN_WIDTH } from '@/lib/layout'
-import type { Follower } from '@/lib/types'
+import type { Follower, Job, JobPace } from '@/lib/types'
 
 const pending = useQuery({
   queryKey: ['pending-unfollows'],
@@ -40,6 +43,19 @@ async function removeSelected(): Promise<void> {
   selection.selectAll(result.failed)
 }
 
+// ---- 执行取关（后台任务）----
+const live = useLiveState()
+const settings = useAppSettings()
+const confirming = ref(false)
+
+const unfollowing = computed(() => live.unfinishedTypes.value.has('UNFOLLOW'))
+const cap = computed(() => settings.data.value?.relationWriteCap ?? null)
+const unfollowCount = computed(() => (cap.value === null ? items.value.length : Math.min(items.value.length, cap.value)))
+
+function execute(pace: JobPace): Promise<Job> {
+  return api<Job>('/api/pending-unfollows:execute', { method: 'POST', body: { pace } })
+}
+
 const gridStyle = {
   gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_MIN_WIDTH}px, 1fr))`,
   gap: `${CARD_GAP}px`,
@@ -57,22 +73,28 @@ const gridStyle = {
           </span>
         </div>
         <p class="mt-1 max-w-xl text-sm text-muted-foreground">
-          准备取关的人先放在这里。清单只保存在本地，不会改动 B 站上的关注。
+          准备取关的人先放在这里。点「执行取关」之前，清单只保存在本地，不会改动 B 站上的关注。
         </p>
       </div>
-      <TooltipProvider :delay-duration="150">
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <span class="ml-auto inline-flex" tabindex="0">
-              <Button disabled aria-describedby="unfollow-hint">
-                <UserMinusIcon />
-                执行取关
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent id="unfollow-hint" side="bottom">后续版本提供</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      <RouterLink
+        v-if="unfollowing"
+        to="/tasks"
+        :class="buttonVariants({ variant: 'outline', size: 'lg' }) + ' ml-auto rounded-xl bg-card px-3.5 shadow-xs'"
+        title="查看取关任务的进度"
+      >
+        <LoaderCircleIcon class="animate-spin text-primary" />
+        取关进行中…
+      </RouterLink>
+      <Button
+        v-else
+        size="lg"
+        class="ml-auto rounded-xl px-3.5"
+        :disabled="items.length === 0 || settings.isLoading.value"
+        @click="confirming = true"
+      >
+        <UserMinusIcon />
+        执行取关
+      </Button>
     </header>
 
     <div v-if="pending.isLoading.value" class="grid" :style="gridStyle" aria-busy="true" aria-label="加载中">
@@ -127,5 +149,19 @@ const gridStyle = {
     </div>
 
     <FollowerDrawer v-model:follower="drawer" />
+
+    <StartJobDialog
+      v-model:open="confirming"
+      title="执行取关"
+      :count="unfollowCount"
+      :run="execute"
+      confirm-text="开始取关"
+      danger
+    >
+      将取关 <strong class="font-semibold text-foreground tabular-nums">{{ unfollowCount }}</strong> 人<template
+        v-if="cap !== null"
+        >（本次上限 <span class="tabular-nums">{{ cap }}</span> 人）</template
+      >，此操作会立即修改你的 B 站账号，且无法撤销。
+    </StartJobDialog>
   </div>
 </template>
