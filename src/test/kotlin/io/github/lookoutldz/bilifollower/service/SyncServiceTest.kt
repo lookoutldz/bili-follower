@@ -183,6 +183,81 @@ class SyncServiceTest @Autowired constructor(
 		assertEquals(stored, sync.status().lastSyncedAt)
 	}
 
+	private fun followingsUrl(page: Int) =
+		"https://api.bilibili.com/x/relation/followings?vmid=12345&pn=$page&ps=50&order=desc"
+
+	/** A followings page with [count] users starting at mid [firstMid], reporting [total]. */
+	private fun page(firstMid: Long, count: Int, total: Int): String {
+		val list = (0 until count).joinToString(",") { i ->
+			"""{"mid":${firstMid + i},"attribute":2,"mtime":1700000000,"tag":null,"uname":"u${firstMid + i}","face":"","sign":""}"""
+		}
+		return """{"code":0,"message":"0","data":{"list":[$list],"total":$total}}"""
+	}
+
+	private fun expectPage(page: Int, body: String) {
+		server.expect(requestTo(followingsUrl(page))).andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+	}
+
+	@Test
+	fun exactMultipleOfPageSizeTerminatesOnEmptyPageAndIsComplete() {
+		seedStale()
+		server.expect(requestTo("https://api.bilibili.com/x/relation/tags")).andRespond(json("tags.json"))
+		expectPage(1, page(10_000, 50, 100))
+		expectPage(2, page(10_050, 50, 100))
+		expectPage(3, page(0, 0, 100))
+
+		val result = sync.syncFollowings()
+
+		server.verify()
+		assertFalse(result.incomplete)
+		assertEquals(100, result.followers)
+		assertEquals(1, result.removed)
+	}
+
+	@Test
+	fun endlessFullPagesStopAtBoundAndAreIncomplete() {
+		seedStale()
+		server.expect(requestTo("https://api.bilibili.com/x/relation/tags")).andRespond(json("tags.json"))
+		// total 60 allows ceil(60 / 50) + 1 = 3 pages; every page is full, so paging never ends by itself.
+		expectPage(1, page(10_000, 50, 60))
+		expectPage(2, page(10_050, 50, 60))
+		expectPage(3, page(10_100, 50, 60))
+
+		val result = sync.syncFollowings()
+
+		server.verify()
+		assertTrue(result.incomplete)
+		assertEquals(0, result.removed)
+		assertTrue(followers.findById(5).isPresent)
+	}
+
+	@Test
+	fun emptyFetchWithLocalDataIsIncomplete() {
+		seedStale()
+		server.expect(requestTo("https://api.bilibili.com/x/relation/tags")).andRespond(json("tags.json"))
+		expectPage(1, page(0, 0, 0))
+
+		val result = sync.syncFollowings()
+
+		server.verify()
+		assertTrue(result.incomplete)
+		assertEquals(0, result.removed)
+		assertTrue(followers.findById(5).isPresent)
+		assertEquals(1, videos.count())
+		assertEquals(1, pending.count())
+	}
+
+	@Test
+	fun emptyFetchWithoutLocalDataIsComplete() {
+		server.expect(requestTo("https://api.bilibili.com/x/relation/tags")).andRespond(json("tags.json"))
+		expectPage(1, page(0, 0, 0))
+
+		val result = sync.syncFollowings()
+
+		assertFalse(result.incomplete)
+		assertEquals(0, result.followers)
+	}
+
 	@Test
 	fun requiresAccount() {
 		store.clear()

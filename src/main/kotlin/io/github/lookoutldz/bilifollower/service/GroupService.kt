@@ -81,13 +81,13 @@ class GroupService(
 			val keep = if (SPECIAL_FOLLOW_ID in current.getValue(mid)) listOf(SPECIAL_FOLLOW_ID) else emptyList()
 			mid to (listOf(targetTagId) + keep)
 		}
-		return apply(plan.groupBy({ it.second }, { it.first }), replace = true)
+		return apply(plan, replace = true)
 	}
 
 	fun add(targetTagId: Long, mids: List<Long>): GroupMembersResult {
 		if (targetTagId != SPECIAL_FOLLOW_ID) customGroup(targetTagId)
 		val distinct = knownMids(mids)
-		return apply(mapOf(listOf(targetTagId) to distinct), replace = false)
+		return apply(distinct.map { it to listOf(targetTagId) }, replace = false)
 	}
 
 	fun remove(tagId: Long, mids: List<Long>): GroupMembersResult {
@@ -96,16 +96,19 @@ class GroupService(
 		val current = currentTags(distinct)
 		val members = distinct.filter { tagId in current.getValue(it) }
 		val plan = members.map { mid -> mid to (current.getValue(mid) - tagId - DEFAULT_TAG_ID).toList() }
-		val result = apply(plan.groupBy({ it.second }, { it.first }), replace = true)
+		val result = apply(plan, replace = true)
 		// Mids that were not in the group need no change and count as done.
 		return result.copy(succeeded = result.succeeded + (distinct - members.toSet()))
 	}
 
 	/**
-	 * Applies each batch (target tag ids -> mids) remotely, then locally in its own transaction. The first failed batch
-	 * stops processing; its mids and all remaining ones are reported as failed.
+	 * Applies the plan (mid -> target tag ids) in batches: mids with the same tag set share requests of at most
+	 * [MAX_FIDS_PER_REQUEST] fids. Each batch is applied remotely, then locally in its own transaction. The first failed
+	 * batch stops processing; its mids and all remaining ones are reported as failed.
 	 */
-	private fun apply(batches: Map<List<Long>, List<Long>>, replace: Boolean): GroupMembersResult {
+	private fun apply(plan: List<Pair<Long, List<Long>>>, replace: Boolean): GroupMembersResult {
+		val batches = plan.groupBy({ it.second.distinct().sorted() }, { it.first })
+			.flatMap { (tagIds, mids) -> mids.chunked(MAX_FIDS_PER_REQUEST).map { tagIds to it } }
 		val succeeded = mutableListOf<Long>()
 		val failed = mutableListOf<Long>()
 		var error: ErrorResponse? = null
@@ -162,5 +165,6 @@ class GroupService(
 
 	private companion object {
 		const val MAX_NAME_LENGTH = 16
+		const val MAX_FIDS_PER_REQUEST = 50
 	}
 }

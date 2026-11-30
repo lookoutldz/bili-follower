@@ -87,7 +87,7 @@ class GroupServiceTest @Autowired constructor(
 
 		val result = service.move(14, listOf(a, b))
 
-		verify(api).setUserTags(listOf(a), listOf(14, -10))
+		verify(api).setUserTags(listOf(a), listOf(-10, 14))
 		verify(api).setUserTags(listOf(b), listOf(14))
 		assertEquals(listOf(a, b), result.succeeded)
 		assertTrue(result.failed.isEmpty())
@@ -153,7 +153,7 @@ class GroupServiceTest @Autowired constructor(
 	fun stopsAfterFirstFailedBatch() {
 		relate(a, 12, -10)
 		relate(b, 12)
-		doThrow(RiskControlException(-412)).`when`(api).setUserTags(listOf(a), listOf(14, -10))
+		doThrow(RiskControlException(-412)).`when`(api).setUserTags(listOf(a), listOf(-10, 14))
 
 		val result = service.move(14, listOf(a, b))
 
@@ -161,6 +161,51 @@ class GroupServiceTest @Autowired constructor(
 		assertEquals(listOf(a, b), result.failed)
 		verify(api, never()).setUserTags(listOf(b), listOf(14))
 		assertEquals(setOf(12L, -10L), tagsOf(a))
+	}
+
+	/** Arguments of every call to [method] on the mocked API, in call order. */
+	private fun calls(method: String): List<List<Any?>> =
+		org.mockito.Mockito.mockingDetails(api).invocations.filter { it.method.name == method }.map { it.arguments.toList() }
+
+	@Test
+	fun identicalTagSetsInDifferentOrderShareOneRequest() {
+		relate(a, 13, -10, 12)
+		relate(b, -10, 12, 13)
+
+		val result = service.remove(12, listOf(a, b))
+
+		assertEquals(listOf(listOf<Any?>(listOf(a, b), listOf(-10L, 13L))), calls("setUserTags"))
+		assertEquals(listOf(a, b), result.succeeded)
+		assertEquals(setOf(13L, -10L), tagsOf(a))
+		assertEquals(setOf(13L, -10L), tagsOf(b))
+	}
+
+	@Test
+	fun largeBatchesAreSplitIntoRequestsOfAtMostFifty() {
+		val mids = (5000L until 5120L).toList()
+		followers.saveAll(mids.map { follower(it) })
+
+		val result = service.add(14, mids)
+
+		val sent = calls("copyUsers")
+		assertEquals(listOf(50, 50, 20), sent.map { (it[0] as List<*>).size })
+		assertTrue(sent.all { it[1] == listOf(14L) })
+		assertEquals(mids, sent.flatMap { it[0] as List<*> })
+		assertEquals(mids, result.succeeded)
+	}
+
+	@Test
+	fun failedChunkStopsRemainingChunks() {
+		val mids = (5000L until 5120L).toList()
+		followers.saveAll(mids.map { follower(it) })
+		doThrow(RiskControlException(-412)).`when`(api).copyUsers(mids.subList(50, 100), listOf(14))
+
+		val result = service.add(14, mids)
+
+		assertEquals(2, calls("copyUsers").size)
+		assertEquals(mids.subList(0, 50), result.succeeded)
+		assertEquals(mids.subList(50, 120), result.failed)
+		assertEquals("RISK_CONTROL", result.error?.code)
 	}
 
 	@Test

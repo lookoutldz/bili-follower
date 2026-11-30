@@ -92,9 +92,10 @@ class BilibiliGate(
 		}
 	}
 
+	/** Waits out the rest of the minimum interval. Capped so a backwards wall-clock jump cannot hold the lock longer. */
 	private fun waitMinInterval() {
 		val last = lastCallEnd ?: return
-		val wait = props.minInterval.minus(Duration.between(last, clock.instant()))
+		val wait = minOf(props.minInterval.minus(Duration.between(last, clock.instant())), props.minInterval)
 		if (!wait.isNegative && !wait.isZero) sleeper(wait)
 	}
 

@@ -38,6 +38,15 @@ class BilibiliGateTest {
 	}
 
 	@Test
+	fun backwardsClockJumpWaitsAtMostMinInterval() {
+		gate.execute { 1 }
+		clock.advance(Duration.ofHours(-1))
+		gate.execute { 2 }
+
+		assertEquals(listOf(Duration.ofSeconds(1)), sleeps)
+	}
+
+	@Test
 	fun firstRiskHitCoolsDownOneHour() {
 		val start = clock.instant()
 		hit()
