@@ -1,20 +1,25 @@
 <script setup lang="ts">
-import { LayersIcon, SettingsIcon, UserMinusIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { LayersIcon, ListTodoIcon, SettingsIcon, UserMinusIcon } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import UserAvatar from '@/components/UserAvatar.vue'
+import { useLiveState } from '@/composables/useLiveState'
 import { useMe } from '@/composables/useMe'
 import { cn } from '@/lib/utils'
 
 const { data: me } = useMe()
 const route = useRoute()
+const live = useLiveState()
+onMounted(() => live.start())
+onBeforeUnmount(() => live.stop())
 // 整理页自己管理滚动区域和内边距
 const fullBleed = computed(() => route.meta.fullBleed === true)
 
 const nav = [
   { to: '/', label: '整理', icon: LayersIcon },
   { to: '/pending', label: '待取关', icon: UserMinusIcon },
+  { to: '/tasks', label: '任务', icon: ListTodoIcon },
   { to: '/settings', label: '设置', icon: SettingsIcon },
 ]
 </script>
@@ -48,7 +53,15 @@ const nav = [
             "
             @click="navigate"
           >
-            <component :is="item.icon" class="size-5" />
+            <span class="relative">
+              <component :is="item.icon" class="size-5" />
+              <span
+                v-if="item.to === '/tasks' && live.activeJob.value"
+                class="absolute -top-0.5 -right-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                role="status"
+                aria-label="有任务正在进行"
+              />
+            </span>
             {{ item.label }}
           </a>
         </RouterLink>

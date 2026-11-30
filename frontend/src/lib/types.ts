@@ -68,3 +68,39 @@ export interface SyncResult {
 export interface SyncStatus {
   lastSyncedAt: string | null
 }
+
+export type GateMode = 'OPEN' | 'COOLDOWN' | 'STOPPED'
+
+export interface GateStatus {
+  mode: GateMode
+  cooldownUntil: string | null
+  retryAfterSeconds: number | null
+  consecutiveHits: number
+}
+
+export type JobType = 'SYNC_FEED' | 'FETCH_UPLOADS' | 'UNFOLLOW' | 'FOLLOW_IMPORT'
+export type JobStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'PAUSED'
+  | 'COOLDOWN'
+  | 'STOPPED_RISK'
+  | 'DONE'
+  | 'FAILED'
+  | 'CANCELLED'
+export type JobPace = 'NORMAL' | 'NIGHT'
+
+export interface Job {
+  id: number
+  type: JobType
+  status: JobStatus
+  pace: JobPace
+  total: number | null
+  done: number
+  failed: number
+  message: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  cooldownUntil: string | null
+}

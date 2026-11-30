@@ -1,78 +1,133 @@
 <script setup lang="ts">
+import { useMutation } from '@tanstack/vue-query'
+import { PlayIcon, ShieldAlertIcon, XIcon } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ShieldAlertIcon, XIcon } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 
-import { onRiskError, type ApiError } from '@/lib/api'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import { useLiveState } from '@/composables/useLiveState'
+import { formatClock, secondsUntil, useNow } from '@/composables/useNow'
+import { api, onRiskError, type ApiError } from '@/lib/api'
+import { formatDuration } from '@/lib/format'
+import type { GateStatus } from '@/lib/types'
 
-// 风控提示：只在本组件内保存状态，通过 api 层的订阅接收错误。
-const message = ref('')
-const stopped = ref(false)
-const deadline = ref<number | null>(null)
-const now = ref(Date.now())
-const visible = ref(false)
+const live = useLiveState()
+const now = useNow()
 
-let timer: number | undefined
-let unsubscribe: (() => void) | undefined
+// 网关状态（事件流推送）是准的；API 返回的风控错误只用来立即提示，网关状态到达后由它接管
+const gateMode = computed(() => live.gate.value?.mode ?? 'OPEN')
+const cooldownLeft = computed(() => secondsUntil(live.gate.value?.cooldownUntil, now.value))
 
-const remaining = computed(() =>
-  deadline.value === null ? 0 : Math.max(0, Math.ceil((deadline.value - now.value) / 1000)),
+const apiMessage = ref('')
+const apiDeadline = ref<number | null>(null)
+const apiVisible = ref(false)
+
+const apiRemaining = computed(() =>
+  apiDeadline.value === null ? 0 : Math.max(0, Math.ceil((apiDeadline.value - now.value) / 1000)),
+)
+const apiText = computed(() =>
+  apiRemaining.value > 0
+    ? `${apiMessage.value}，${formatDuration(apiRemaining.value)}后可重试`
+    : apiMessage.value,
+)
+// 倒计时结束后自动收起
+const showApi = computed(
+  () => apiVisible.value && (apiDeadline.value === null || apiRemaining.value > 0),
 )
 
-const text = computed(() => {
-  if (stopped.value) return '已因风控停止：请等待数小时后重启应用再试'
-  if (remaining.value > 0) return `${message.value}，${formatDuration(remaining.value)}后可重试`
-  return message.value
-})
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds} 秒`
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return s === 0 ? `${m} 分钟` : `${m} 分 ${s} 秒`
-}
-
-function handle(error: ApiError): void {
-  message.value = error.message || '触发了 B 站风控'
-  // RISK_COOLDOWN 没有冷却时间说明网关已停止；RISK_CONTROL 在网关停止时由后端给出同样的停止文案
-  stopped.value = error.code === 'RISK_COOLDOWN' && error.retryAfterSeconds === undefined
-  deadline.value =
-    error.retryAfterSeconds === undefined ? null : Date.now() + error.retryAfterSeconds * 1000
-  now.value = Date.now()
-  visible.value = true
-}
-
+let unsubscribe: (() => void) | undefined
 onMounted(() => {
-  unsubscribe = onRiskError(handle)
-  timer = window.setInterval(() => {
-    now.value = Date.now()
-    // 倒计时结束后自动收起
-    if (visible.value && !stopped.value && deadline.value !== null && remaining.value === 0) {
-      visible.value = false
-    }
-  }, 1000)
+  unsubscribe = onRiskError((error: ApiError) => {
+    apiMessage.value = error.message || '触发了 B 站风控'
+    apiDeadline.value =
+      error.retryAfterSeconds === undefined ? null : Date.now() + error.retryAfterSeconds * 1000
+    apiVisible.value = true
+  })
 })
+onBeforeUnmount(() => unsubscribe?.())
 
-onBeforeUnmount(() => {
-  unsubscribe?.()
-  window.clearInterval(timer)
+const confirmOpen = ref(false)
+const resume = useMutation({
+  mutationFn: () => api<GateStatus>('/api/gate:resume', { method: 'POST' }),
+  onSuccess: (gate) => {
+    live.gate.value = gate
+    confirmOpen.value = false
+  },
+  onError: (error) => {
+    confirmOpen.value = false
+    toast.error(error.message)
+  },
 })
 </script>
 
 <template>
   <div
-    v-if="visible"
+    v-if="gateMode === 'COOLDOWN'"
     role="alert"
     class="flex items-center gap-3 bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground"
   >
     <ShieldAlertIcon class="size-4 shrink-0" />
-    <span class="flex-1 tabular-nums">{{ text }}</span>
+    <span class="flex-1 tabular-nums">
+      B 站风控冷却中，约 {{ formatClock(cooldownLeft) }} 后自动继续
+    </span>
+  </div>
+
+  <div
+    v-else-if="gateMode === 'STOPPED'"
+    role="alert"
+    class="flex items-center gap-3 bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+  >
+    <ShieldAlertIcon class="size-4 shrink-0" />
+    <span class="flex-1">已因风控停止</span>
+    <Button
+      size="sm"
+      class="bg-white text-primary shadow-none hover:bg-white/90"
+      :disabled="resume.isPending.value"
+      @click="confirmOpen = true"
+    >
+      <PlayIcon />
+      恢复
+    </Button>
+  </div>
+
+  <div
+    v-else-if="showApi"
+    role="alert"
+    class="flex items-center gap-3 bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground"
+  >
+    <ShieldAlertIcon class="size-4 shrink-0" />
+    <span class="flex-1 tabular-nums">{{ apiText }}</span>
     <button
       type="button"
       class="rounded-md p-1 transition-colors hover:bg-white/20"
       aria-label="关闭提示"
-      @click="visible = false"
+      @click="apiVisible = false"
     >
       <XIcon class="size-4" />
     </button>
   </div>
+
+  <AlertDialog v-model:open="confirmOpen">
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>恢复被风控停止的任务？</AlertDialogTitle>
+        <AlertDialogDescription>建议等待数小时后再恢复。确定现在恢复吗？</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>再等等</AlertDialogCancel>
+        <Button :disabled="resume.isPending.value" @click="resume.mutate()">
+          {{ resume.isPending.value ? '恢复中…' : '确定恢复' }}
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
 </template>

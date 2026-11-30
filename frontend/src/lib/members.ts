@@ -1,5 +1,5 @@
 import { ApiError, emitRiskError, isRiskCode } from './api'
-import { chunk, formatDuration } from './format'
+import { chunk } from './format'
 import type { ErrorBody, GroupMembersResult } from './types'
 
 /** 后端单次请求最多接受的 mid 数量。 */
@@ -62,12 +62,7 @@ export function summarizeResult(action: string, result: GroupMembersResult): Res
   const title = `${action}：成功 ${result.succeeded.length} 人，失败 ${result.failed.length} 人`
   const error = result.error
   if (!error) return { ok: false, title, description: undefined }
-  if (isRiskCode(error.code)) {
-    const wait = error.retryAfterSeconds
-      ? `请等待 ${formatDuration(error.retryAfterSeconds)}后再试`
-      : '请稍后再试'
-    return { ok: false, title, description: `${error.message}。触发了 B 站风控，${wait}` }
-  }
+  // 后端的 message 已是完整中文提示（含风控说明），直接使用，不再拼接
   return { ok: false, title, description: error.message }
 }
 

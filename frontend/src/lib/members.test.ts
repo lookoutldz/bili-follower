@@ -41,24 +41,24 @@ describe('summarizeResult', () => {
     expect(summary.description).toBe('B 站返回错误')
   })
 
-  it('风控失败时提示冷却时间', () => {
+  it('风控失败时直接使用后端文案，不重复拼接', () => {
     const summary = summarizeResult('移到「游戏」', {
       succeeded: [],
       failed: [1],
       error: { code: 'RISK_COOLDOWN', message: '操作太频繁', retryAfterSeconds: 300 },
     })
 
-    expect(summary.description).toBe('操作太频繁。触发了 B 站风控，请等待 5 分钟后再试')
+    expect(summary.description).toBe('操作太频繁')
   })
 
-  it('风控没有冷却时间时提示稍后重试', () => {
+  it('风控没有冷却时间时同样直接使用后端文案', () => {
     const summary = summarizeResult('移到「游戏」', {
       succeeded: [],
       failed: [1],
       error: { code: 'RISK_CONTROL', message: '风控' },
     })
 
-    expect(summary.description).toBe('风控。触发了 B 站风控，请稍后再试')
+    expect(summary.description).toBe('风控')
   })
 })
 
