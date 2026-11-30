@@ -1,6 +1,6 @@
 package io.github.lookoutldz.bilifollower.component.bilibili
 
-import io.github.lookoutldz.bilifollower.config.GateProperties
+import io.github.lookoutldz.bilifollower.support.TestGates
 import io.github.lookoutldz.bilifollower.exception.BilibiliApiException
 import io.github.lookoutldz.bilifollower.exception.NotLoggedInException
 import io.github.lookoutldz.bilifollower.exception.RiskControlException
@@ -42,7 +42,7 @@ class BilibiliHttpTest {
 
 	private val builder = RestClient.builder()
 	private val server = MockRestServiceServer.bindTo(builder).build()
-	private val gate = BilibiliGate(Clock.systemUTC(), { }, GateProperties())
+	private val gate = TestGates.gate(Clock.systemUTC())
 	private val creds = FakeCredentials(mapOf("SESSDATA" to "abc", "bili_jct" to "tok"))
 	private val http = BilibiliHttp(builder, gate, creds, { "k".repeat(32) }, Clock.systemUTC())
 

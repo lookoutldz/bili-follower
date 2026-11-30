@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component
 
 /**
  * Single source of the client-facing [ErrorResponse] for Bilibili-related exceptions. Reads the gate so that
- * RISK_CONTROL responses carry the cooldown that the hit has just started.
+ * RISK_CONTROL responses carry the cooldown that the hit has just started. Gate reads never wait for its lock.
  */
 @Component
 class ErrorResponses(private val gate: BilibiliGate) {
@@ -40,6 +40,6 @@ class ErrorResponses(private val gate: BilibiliGate) {
 	}
 
 	private companion object {
-		const val STOPPED_MESSAGE = "已因风控停止：请等待数小时后重启应用再试"
+		const val STOPPED_MESSAGE = "已因风控停止：建议等待数小时后在页面上点「恢复」"
 	}
 }

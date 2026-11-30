@@ -1,6 +1,6 @@
 package io.github.lookoutldz.bilifollower.component.bilibili
 
-import io.github.lookoutldz.bilifollower.config.GateProperties
+import io.github.lookoutldz.bilifollower.support.TestGates
 import io.github.lookoutldz.bilifollower.exception.RiskControlException
 import io.github.lookoutldz.bilifollower.exception.RiskCooldownException
 import org.junit.jupiter.api.Test
@@ -25,7 +25,7 @@ class BilibiliGateTest {
 
 	private val clock = MutableClock(Instant.parse("2026-01-01T00:00:00Z"))
 	private val sleeps = mutableListOf<Duration>()
-	private val gate = BilibiliGate(clock, { d -> sleeps += d; clock.advance(d) }, GateProperties())
+	private val gate = TestGates.gate(clock, { d -> sleeps += d; clock.advance(d) })
 
 	private fun hit() = assertFailsWith<RiskControlException> { gate.execute { throw RiskControlException(-412) } }
 

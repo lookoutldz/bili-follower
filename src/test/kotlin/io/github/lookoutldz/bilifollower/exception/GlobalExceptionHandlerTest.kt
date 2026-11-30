@@ -1,7 +1,6 @@
 package io.github.lookoutldz.bilifollower.exception
 
-import io.github.lookoutldz.bilifollower.component.bilibili.BilibiliGate
-import io.github.lookoutldz.bilifollower.config.GateProperties
+import io.github.lookoutldz.bilifollower.support.TestGates
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -40,7 +39,7 @@ class GlobalExceptionHandlerTest {
 	}
 
 	private val clock = MutableClock(Instant.parse("2026-01-01T00:00:00Z"))
-	private val gate = BilibiliGate(clock, { }, GateProperties())
+	private val gate = TestGates.gate(clock)
 
 	private val mvc: MockMvc = MockMvcBuilders.standaloneSetup(ThrowingController())
 		.setControllerAdvice(GlobalExceptionHandler(ErrorResponses(gate)))
@@ -65,7 +64,7 @@ class GlobalExceptionHandlerTest {
 		mvc.perform(get("/stopped")).andExpect(status().isTooManyRequests)
 			.andExpect(jsonPath("$.code").value("RISK_COOLDOWN"))
 			.andExpect(jsonPath("$.retryAfterSeconds").doesNotExist())
-			.andExpect(jsonPath("$.message").value("已因风控停止：请等待数小时后重启应用再试"))
+			.andExpect(jsonPath("$.message").value("已因风控停止：建议等待数小时后在页面上点「恢复」"))
 	}
 
 	@Test
@@ -83,8 +82,8 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
-	fun riskControlWhenStoppedHasNoRetryAfterAndSaysRestart() {
-		repeat(GateProperties().maxConsecutiveHits) {
+	fun riskControlWhenStoppedHasNoRetryAfterAndSaysResume() {
+		repeat(TestGates.DEFAULT_TUNING.maxConsecutiveHits) {
 			riskHit()
 			clock.now = clock.now.plus(Duration.ofHours(9))
 		}
@@ -92,7 +91,7 @@ class GlobalExceptionHandlerTest {
 		mvc.perform(get("/risk")).andExpect(status().isTooManyRequests)
 			.andExpect(jsonPath("$.code").value("RISK_CONTROL"))
 			.andExpect(jsonPath("$.retryAfterSeconds").doesNotExist())
-			.andExpect(jsonPath("$.message").value("已因风控停止：请等待数小时后重启应用再试"))
+			.andExpect(jsonPath("$.message").value("已因风控停止：建议等待数小时后在页面上点「恢复」"))
 	}
 
 	@Test
