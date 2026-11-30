@@ -47,6 +47,16 @@ describe('api', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/followings?page=2&q=abc')
   })
 
+  it('GET 请求同样带 X-Bili-Follower 头', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {}))
+
+    await api('/api/auth/me')
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.method).toBe('GET')
+    expect(new Headers(init.headers).get('X-Bili-Follower')).toBe('1')
+  })
+
   it('429 响应抛出 ApiError 并透传 retryAfterSeconds', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(429, { code: 'RISK_COOLDOWN', message: '冷却中', retryAfterSeconds: 120 }),

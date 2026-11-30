@@ -40,7 +40,8 @@ cd frontend && pnpm dev
 ## 安全说明
 
 - 服务只绑定 `127.0.0.1`，不对局域网开放。
-- 本地访问过滤器会拒绝 Host 不是 localhost/127.0.0.1 的请求、缺少 `X-Bili-Follower: 1` 头的非 GET 请求，以及来自其他站点的 Origin。
+- 本地访问过滤器会拒绝 Host 不是 localhost/127.0.0.1 的请求、缺少 `X-Bili-Follower: 1` 头的非 GET 请求、来自其他站点的 Origin，以及浏览器标记为跨站（`Sec-Fetch-Site` 不是 `same-origin`/`none`）的请求。
+- 所有接口（包括 GET）都要求 `X-Bili-Follower: 1` 头，前端每个请求都会带上；其他网站无法通过 `<img>`、链接等方式调用接口（例如轮询扫码状态、换绑账号）。静态页面不受此限制。
 - 登录 Cookie 只保存在后端，不会发送给前端。
 
 ## 风控处理

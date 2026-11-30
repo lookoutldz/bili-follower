@@ -43,7 +43,7 @@ class AuthControllerTest @Autowired constructor(
 
 	@Test
 	fun meWithoutLoginIs401() {
-		mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost"))
+		mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
 			.andExpect(status().isUnauthorized)
 			.andExpect(jsonPath("$.code").value("NOT_LOGGED_IN"))
 	}
@@ -52,7 +52,7 @@ class AuthControllerTest @Autowired constructor(
 	fun meWhenBilibiliSaysLoggedOutIs401() {
 		store.save(mapOf("SESSDATA" to "secret-sess", "bili_jct" to "secret-jct"))
 		server.expect(requestTo("https://api.bilibili.com/x/web-interface/nav")).andRespond(json("nav_not_logged_in.json"))
-		mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost"))
+		mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
 			.andExpect(status().isUnauthorized)
 			.andExpect(jsonPath("$.code").value("NOT_LOGGED_IN"))
 	}
@@ -62,7 +62,7 @@ class AuthControllerTest @Autowired constructor(
 		store.save(mapOf("SESSDATA" to "secret-sess", "bili_jct" to "secret-jct"))
 		server.expect(requestTo("https://api.bilibili.com/x/web-interface/nav")).andRespond(json("nav.json"))
 
-		val body = mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost"))
+		val body = mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
 			.andExpect(status().isOk)
 			.andExpect(jsonPath("$.mid").value(12345))
 			.andExpect(jsonPath("$.uname").value("tester"))
@@ -86,7 +86,7 @@ class AuthControllerTest @Autowired constructor(
 	fun pollEndpoint() {
 		server.expect(requestTo("https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=KEY123"))
 			.andRespond(json("qrcode_poll_waiting.json"))
-		mvc.perform(get("/api/auth/qrcode/KEY123").header(HttpHeaders.HOST, "localhost"))
+		mvc.perform(get("/api/auth/qrcode/KEY123").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
 			.andExpect(status().isOk)
 			.andExpect(jsonPath("$.state").value("WAITING"))
 	}

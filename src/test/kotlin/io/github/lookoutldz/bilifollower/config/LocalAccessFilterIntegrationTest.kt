@@ -30,6 +30,34 @@ class LocalAccessFilterIntegrationTest(@Autowired private val mvc: MockMvc) {
 		check(result.response.status != 403) { "unexpected 403: ${result.response.contentAsString}" }
 	}
 
+	@Test
+	fun crossSiteGetWithoutClientHeaderIsRejectedByInterceptor() {
+		mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost"))
+			.andExpect(status().isForbidden)
+			.andExpect(jsonPath("$.code").value("MISSING_CLIENT_HEADER"))
+	}
+
+	@Test
+	fun getWithClientHeaderReachesController() {
+		mvc.perform(get("/api/auth/me").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
+			.andExpect(status().isUnauthorized)
+			.andExpect(jsonPath("$.code").value("NOT_LOGGED_IN"))
+	}
+
+	@Test
+	fun crossSiteFetchMetadataIsForbidden() {
+		mvc.perform(
+			get("/api/auth/me").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1")
+				.header("Sec-Fetch-Site", "cross-site"),
+		).andExpect(status().isForbidden).andExpect(jsonPath("$.code").value("FORBIDDEN_ORIGIN"))
+	}
+
+	@Test
+	fun staticResourcesDoNotNeedClientHeader() {
+		val result = mvc.perform(get("/index.html").header(HttpHeaders.HOST, "localhost")).andReturn()
+		check(result.response.status != 403) { "unexpected 403: ${result.response.contentAsString}" }
+	}
+
 	companion object {
 		private val dataDir = Files.createTempDirectory("bili-follower-test")
 

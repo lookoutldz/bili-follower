@@ -182,6 +182,22 @@ class LocalAccessFilterTest {
 	}
 
 	@Test
+	fun crossSiteOrSameSiteFetchMetadataIsForbidden() {
+		for (value in listOf("cross-site", "same-site")) {
+			mvc().perform(get("/api/probe").onPort(8080).header("Sec-Fetch-Site", value))
+				.andExpect(status().isForbidden)
+				.andExpect(jsonPath("$.code").value("FORBIDDEN_ORIGIN"))
+		}
+	}
+
+	@Test
+	fun sameOriginOrUserInitiatedFetchMetadataPasses() {
+		for (value in listOf("same-origin", "none")) {
+			mvc().perform(get("/api/probe").onPort(8080).header("Sec-Fetch-Site", value)).andExpect(status().isOk)
+		}
+	}
+
+	@Test
 	fun devOriginsAcceptedOnlyWhenConfigured() {
 		val dev = mvc(listOf("http://localhost:5173"))
 		dev.perform(post("/api/probe").onPort(8080, "localhost:5173").client().header("Origin", "http://localhost:5173"))

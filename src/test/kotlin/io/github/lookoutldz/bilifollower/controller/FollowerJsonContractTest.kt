@@ -40,7 +40,7 @@ class FollowerJsonContractTest @Autowired constructor(
 		)
 		videos.save(Video("BV1", 777, "t", "c", now, 10, VideoSource.entries.first()))
 
-		mvc.perform(get("/api/followers").header(HttpHeaders.HOST, "localhost"))
+		mvc.perform(get("/api/followers").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
 			.andExpect(status().isOk)
 			.andExpect(jsonPath("$.items[0].mid").value(777))
 			.andExpect(jsonPath("$.items[0].isMutual").value(true))

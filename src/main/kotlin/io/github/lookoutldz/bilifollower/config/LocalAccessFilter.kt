@@ -14,8 +14,10 @@ import java.net.URI
 
 /**
  * Protects the local API from other websites in the user's browser:
- * Host check (DNS rebinding), custom header (forces a CORS preflight that is never approved), Origin check.
+ * Host check (DNS rebinding), custom header (forces a CORS preflight that is never approved), Origin check and
+ * Fetch Metadata check (`Sec-Fetch-Site` must be `same-origin` or `none` when the browser sends it).
  * No CORS mapping is registered anywhere, so cross-origin preflights are never approved.
+ * GETs to controllers additionally need the client header, enforced by [ClientHeaderInterceptor].
  *
  * Deliberately NOT scoped by path: the raw request URI differs from what Spring MVC matches (percent-encoding,
  * `;` path parameters), so any prefix check can be bypassed. Every request is checked; the client header is
@@ -38,11 +40,13 @@ class LocalAccessFilter(
 		val port = request.localPort
 		val rejection = when {
 			!isAllowedHost(request.getHeader(HttpHeaders.HOST), port) ->
-				ErrorResponse("FORBIDDEN_HOST", "Host not allowed")
-			request.method.uppercase() !in SAFE_METHODS && request.getHeader(CLIENT_HEADER) != CLIENT_HEADER_VALUE ->
-				ErrorResponse("MISSING_CLIENT_HEADER", "Missing $CLIENT_HEADER header")
+				ErrorResponse("FORBIDDEN_HOST", "不允许的 Host")
+			request.method.uppercase() !in SAFE_METHODS && request.getHeader(ClientHeader.NAME) != ClientHeader.VALUE ->
+				ErrorResponse("MISSING_CLIENT_HEADER", "缺少 ${ClientHeader.NAME} 请求头")
 			!isAllowedOrigin(request.getHeader(HttpHeaders.ORIGIN), port) ->
-				ErrorResponse("FORBIDDEN_ORIGIN", "Origin not allowed")
+				ErrorResponse("FORBIDDEN_ORIGIN", "不允许的来源")
+			!isAllowedFetchSite(request.getHeader(SEC_FETCH_SITE)) ->
+				ErrorResponse("FORBIDDEN_ORIGIN", "不允许的跨站请求")
 			else -> null
 		}
 		if (rejection == null) {
@@ -71,14 +75,16 @@ class LocalAccessFilter(
 		return normalized in devOrigins || LOOPBACK_NAMES.any { normalized == "http://$it:$port" }
 	}
 
+	private fun isAllowedFetchSite(site: String?): Boolean = site == null || site.lowercase() in ALLOWED_FETCH_SITES
+
 	private fun hostPortOf(origin: String): String? = runCatching {
 		val uri = URI(origin)
 		if (uri.host == null) null else if (uri.port == -1) uri.host else "${uri.host}:${uri.port}"
 	}.getOrNull()
 
 	private companion object {
-		const val CLIENT_HEADER = "X-Bili-Follower"
-		const val CLIENT_HEADER_VALUE = "1"
+		const val SEC_FETCH_SITE = "Sec-Fetch-Site"
+		val ALLOWED_FETCH_SITES = setOf("same-origin", "none")
 		val SAFE_METHODS = setOf("GET", "HEAD", "OPTIONS")
 		val LOOPBACK_NAMES = setOf("localhost", "127.0.0.1")
 	}

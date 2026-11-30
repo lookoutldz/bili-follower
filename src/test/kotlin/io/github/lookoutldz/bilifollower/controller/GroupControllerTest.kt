@@ -21,7 +21,7 @@ class GroupControllerTest @Autowired constructor(private val mvc: MockMvc) {
 
 	@Test
 	fun listGroupsIncludesVirtualItems() {
-		mvc.perform(get("/api/groups").header(HttpHeaders.HOST, "localhost"))
+		mvc.perform(get("/api/groups").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
 			.andExpect(status().isOk)
 			.andExpect(jsonPath("$[0].kind").value("ALL"))
 	}

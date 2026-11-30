@@ -17,7 +17,8 @@ import java.nio.file.Files
 @AutoConfigureMockMvc
 class FollowerControllerTest @Autowired constructor(private val mvc: MockMvc) {
 
-	private fun getJson(url: String) = mvc.perform(get(url).header(HttpHeaders.HOST, "localhost"))
+	private fun getJson(url: String) =
+		mvc.perform(get(url).header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1"))
 
 	@Test
 	fun listBindsQueryParameters() {

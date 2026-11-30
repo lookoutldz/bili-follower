@@ -57,8 +57,8 @@ async function toApiError(response: Response): Promise<ApiError> {
 
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase()
-  const headers = new Headers()
-  if (method !== 'GET') headers.set('X-Bili-Follower', '1')
+  // 每个请求都带上自定义头（GET 也要），后端据此拒绝其他网站发起的请求
+  const headers = new Headers({ 'X-Bili-Follower': '1' })
 
   let body: string | undefined
   if (init.body !== undefined) {
