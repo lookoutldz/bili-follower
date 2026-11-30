@@ -16,6 +16,10 @@ import java.net.URI
  * Protects the local API from other websites in the user's browser:
  * Host check (DNS rebinding), custom header (forces a CORS preflight that is never approved), Origin check.
  * No CORS mapping is registered anywhere, so cross-origin preflights are never approved.
+ *
+ * Deliberately NOT scoped by path: the raw request URI differs from what Spring MVC matches (percent-encoding,
+ * `;` path parameters), so any prefix check can be bypassed. Every request is checked; the client header is
+ * required for every method except GET, HEAD and OPTIONS (unknown methods therefore need it too).
  */
 @Component
 class LocalAccessFilter(
@@ -26,9 +30,6 @@ class LocalAccessFilter(
 	private val devOrigins: Set<String> = properties.devOrigins.map { it.trim().lowercase() }.toSet()
 	private val devHosts: Set<String> = devOrigins.mapNotNull { hostPortOf(it) }.toSet()
 
-	override fun shouldNotFilter(request: HttpServletRequest): Boolean =
-		!request.requestURI.startsWith(API_PREFIX)
-
 	override fun doFilterInternal(
 		request: HttpServletRequest,
 		response: HttpServletResponse,
@@ -38,7 +39,7 @@ class LocalAccessFilter(
 		val rejection = when {
 			!isAllowedHost(request.getHeader(HttpHeaders.HOST), port) ->
 				ErrorResponse("FORBIDDEN_HOST", "Host not allowed")
-			request.method in MODIFYING_METHODS && request.getHeader(CLIENT_HEADER) != CLIENT_HEADER_VALUE ->
+			request.method.uppercase() !in SAFE_METHODS && request.getHeader(CLIENT_HEADER) != CLIENT_HEADER_VALUE ->
 				ErrorResponse("MISSING_CLIENT_HEADER", "Missing $CLIENT_HEADER header")
 			!isAllowedOrigin(request.getHeader(HttpHeaders.ORIGIN), port) ->
 				ErrorResponse("FORBIDDEN_ORIGIN", "Origin not allowed")
@@ -76,10 +77,9 @@ class LocalAccessFilter(
 	}.getOrNull()
 
 	private companion object {
-		const val API_PREFIX = "/api/"
 		const val CLIENT_HEADER = "X-Bili-Follower"
 		const val CLIENT_HEADER_VALUE = "1"
-		val MODIFYING_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
+		val SAFE_METHODS = setOf("GET", "HEAD", "OPTIONS")
 		val LOOPBACK_NAMES = setOf("localhost", "127.0.0.1")
 	}
 }

@@ -2,12 +2,14 @@ package io.github.lookoutldz.bilifollower.config
 
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
@@ -155,8 +157,28 @@ class LocalAccessFilterTest {
 	}
 
 	@Test
-	fun nonApiPathsAreNotFiltered() {
-		mvc().perform(get("/other").onPort(8080, "evil.com:8080")).andExpect(status().isOk)
+	fun nonApiPathsAreFilteredToo() {
+		mvc().perform(get("/other").onPort(8080, "evil.com:8080"))
+			.andExpect(status().isForbidden).andExpect(jsonPath("$.code").value("FORBIDDEN_HOST"))
+		mvc().perform(get("/index.html").onPort(8080, "evil.com:8080"))
+			.andExpect(status().isForbidden).andExpect(jsonPath("$.code").value("FORBIDDEN_HOST"))
+		mvc().perform(get("/other").onPort(8080)).andExpect(status().isOk)
+	}
+
+	@Test
+	fun encodedAndParameterPathsCannotBypass() {
+		mvc().perform(get("/%61pi/probe").onPort(8080, "evil.com:8080"))
+			.andExpect(status().isForbidden).andExpect(jsonPath("$.code").value("FORBIDDEN_HOST"))
+		mvc().perform(get("/api;x=1/probe").onPort(8080, "evil.com:8080"))
+			.andExpect(status().isForbidden).andExpect(jsonPath("$.code").value("FORBIDDEN_HOST"))
+		mvc().perform(post("/api;x=1/probe").onPort(8080))
+			.andExpect(status().isForbidden).andExpect(jsonPath("$.code").value("MISSING_CLIENT_HEADER"))
+	}
+
+	@Test
+	fun lowercaseMethodWithoutHeaderIsForbidden() {
+		mvc().perform(request(HttpMethod.valueOf("patch"), "/api/probe").onPort(8080))
+			.andExpect(status().isForbidden).andExpect(jsonPath("$.code").value("MISSING_CLIENT_HEADER"))
 	}
 
 	@Test
