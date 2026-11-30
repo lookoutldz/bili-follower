@@ -1,7 +1,16 @@
-<script setup lang="ts"></script>
+<script setup lang="ts">
+import { RouterView } from 'vue-router'
+
+import RiskBanner from '@/components/RiskBanner.vue'
+import { Toaster } from '@/components/ui/sonner'
+</script>
 
 <template>
-  <main class="p-6">
-    <h1 class="text-xl font-semibold">bili-follower</h1>
-  </main>
+  <div class="flex min-h-screen flex-col">
+    <RiskBanner />
+    <div class="flex min-h-0 flex-1 flex-col">
+      <RouterView />
+    </div>
+  </div>
+  <Toaster position="top-center" rich-colors />
 </template>

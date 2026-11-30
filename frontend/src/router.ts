@@ -1,0 +1,26 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+
+import AppLayout from '@/layouts/AppLayout.vue'
+import LoginPage from '@/pages/LoginPage.vue'
+import OrganizePage from '@/pages/OrganizePage.vue'
+import PendingPage from '@/pages/PendingPage.vue'
+import SettingsPage from '@/pages/SettingsPage.vue'
+
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    {
+      path: '/',
+      component: AppLayout,
+      children: [
+        { path: '', name: 'organize', component: OrganizePage },
+        { path: 'pending', name: 'pending', component: PendingPage },
+        { path: 'settings', name: 'settings', component: SettingsPage },
+      ],
+    },
+    { path: '/login', name: 'login', component: LoginPage },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+  ],
+})
+
+export default router

@@ -1,0 +1,69 @@
+/* 主题变量：映射 shadcn-vue 的 CSS 变量到 bili-follower 的色板。强调色为 B 站粉 #FB7299。 */
+:root {
+  --background: #fbfbfc;
+  --foreground: #18191c;
+  --card: #ffffff;
+  --card-foreground: #18191c;
+  --popover: #ffffff;
+  --popover-foreground: #18191c;
+  --primary: #fb7299;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f5f7;
+  --secondary-foreground: #18191c;
+  --muted: #f4f5f7;
+  --muted-foreground: #9499a0;
+  --accent: #fef0f4;
+  --accent-foreground: #d9466f;
+  --destructive: #e5484d;
+  --border: #f0f0f2;
+  --input: #e3e5e7;
+  --ring: #fb7299;
+  --chart-1: #fb7299;
+  --chart-2: #23ade5;
+  --chart-3: #ffb027;
+  --chart-4: #52c41a;
+  --chart-5: #9499a0;
+  --radius: 0.875rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #18191c;
+  --sidebar-primary: #fb7299;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #fef0f4;
+  --sidebar-accent-foreground: #d9466f;
+  --sidebar-border: #f0f0f2;
+  --sidebar-ring: #fb7299;
+}
+
+.dark {
+  --background: #17181a;
+  --foreground: #e3e5e7;
+  --card: #1f2023;
+  --card-foreground: #e3e5e7;
+  --popover: #1f2023;
+  --popover-foreground: #e3e5e7;
+  --primary: #fb7299;
+  --primary-foreground: #ffffff;
+  --secondary: #26272b;
+  --secondary-foreground: #e3e5e7;
+  --muted: #26272b;
+  --muted-foreground: #9499a0;
+  --accent: #3a2229;
+  --accent-foreground: #ff9bb8;
+  --destructive: #f2555a;
+  --border: #2b2d31;
+  --input: #34363b;
+  --ring: #fb7299;
+  --chart-1: #fb7299;
+  --chart-2: #23ade5;
+  --chart-3: #ffb027;
+  --chart-4: #52c41a;
+  --chart-5: #9499a0;
+  --sidebar: #1f2023;
+  --sidebar-foreground: #e3e5e7;
+  --sidebar-primary: #fb7299;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #3a2229;
+  --sidebar-accent-foreground: #ff9bb8;
+  --sidebar-border: #2b2d31;
+  --sidebar-ring: #fb7299;
+}
