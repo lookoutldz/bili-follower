@@ -33,22 +33,31 @@ function create() {
     }
   }
 
+  // 拉取快照期间收到的事件比快照新，快照到达后要重新应用
+  let buffered: Job[] | null = null
+
   function applyJob(job: Job): void {
+    buffered?.push(job)
     jobs.value.set(job.id, job)
     if (isTerminal(job.status)) refreshData()
   }
 
   async function resync(): Promise<void> {
     const hadActive = activeJob.value !== null
+    buffered = []
     try {
       const [list, current] = await Promise.all([api<Job[]>('/api/jobs'), api<GateStatus>('/api/gate')])
-      jobs.value = new Map(list.map((j) => [j.id, j]))
+      const next = new Map(list.map((j) => [j.id, j]))
+      for (const job of buffered) next.set(job.id, job)
+      jobs.value = next
       gate.value = current
       loaded.value = true
       // 断线期间任务可能已结束，页面数据要跟着刷新
       if (hadActive && activeJob.value === null) refreshData()
     } catch {
       // 拉取失败时保留现有状态，事件流会继续推送增量
+    } finally {
+      buffered = null
     }
   }
 

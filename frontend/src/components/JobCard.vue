@@ -18,7 +18,7 @@ import { JOB_PACE_LABEL, JOB_STATUS_LABEL, JOB_TYPE_LABEL, isFinished, progressP
 import type { Job } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const props = defineProps<{ job: Job; now: number; busy?: boolean }>()
+const props = defineProps<{ job: Job; now: number; busy?: boolean; gateStopped?: boolean }>()
 const emit = defineEmits<{ pause: []; resume: []; cancel: [] }>()
 
 const confirmCancel = ref(false)
@@ -29,7 +29,9 @@ const cooldown = computed(() =>
   props.job.status === 'COOLDOWN' ? secondsUntil(props.job.cooldownUntil, props.now) : 0,
 )
 const canPause = computed(() => ['QUEUED', 'RUNNING', 'COOLDOWN'].includes(props.job.status))
-const canResume = computed(() => props.job.status === 'PAUSED')
+const canResume = computed(() => props.job.status === 'PAUSED' || props.job.status === 'STOPPED_RISK')
+// 风控停止的任务要先恢复网关，再继续任务
+const resumeBlocked = computed(() => props.job.status === 'STOPPED_RISK' && props.gateStopped === true)
 
 const tone = computed(() => {
   switch (props.job.status) {
@@ -77,7 +79,7 @@ function confirm(): void {
           <PauseIcon />
           暂停
         </Button>
-        <Button v-if="canResume" size="sm" :disabled="busy" @click="emit('resume')">
+        <Button v-if="canResume" size="sm" :disabled="busy || resumeBlocked" @click="emit('resume')">
           <PlayIcon />
           继续
         </Button>
@@ -113,8 +115,8 @@ function confirm(): void {
         <ClockIcon class="size-3.5" />
         冷却倒计时 {{ formatClock(cooldown) }}
       </span>
-      <span v-if="job.status === 'STOPPED_RISK'" class="text-muted-foreground">
-        需要在顶部提示中确认恢复风控后才能继续
+      <span v-if="job.status === 'STOPPED_RISK' && resumeBlocked" class="text-muted-foreground">
+        请先在顶部风控提示中点「恢复」，再点「继续」
       </span>
       <span v-if="job.message" class="min-w-0 text-muted-foreground">{{ job.message }}</span>
     </div>

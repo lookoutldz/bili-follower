@@ -119,8 +119,8 @@ const resume = useMutation({
   <AlertDialog v-model:open="confirmOpen">
     <AlertDialogContent>
       <AlertDialogHeader>
-        <AlertDialogTitle>恢复被风控停止的任务？</AlertDialogTitle>
-        <AlertDialogDescription>建议等待数小时后再恢复。确定现在恢复吗？</AlertDialogDescription>
+        <AlertDialogTitle>恢复 B 站请求？</AlertDialogTitle>
+        <AlertDialogDescription>恢复后可以在任务页继续被停止的任务。建议等待数小时后再恢复。确定现在恢复吗？</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>再等等</AlertDialogCancel>

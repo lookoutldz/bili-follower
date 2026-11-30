@@ -44,6 +44,7 @@ const act = useMutation({
         :job="job"
         :now="now"
         :busy="act.isPending.value"
+        :gate-stopped="live.gate.value?.mode === 'STOPPED'"
         @pause="act.mutate({ id: job.id, action: 'pause' })"
         @resume="act.mutate({ id: job.id, action: 'resume' })"
         @cancel="act.mutate({ id: job.id, action: 'cancel' })"
