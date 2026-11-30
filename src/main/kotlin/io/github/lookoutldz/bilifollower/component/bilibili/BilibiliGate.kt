@@ -1,0 +1,103 @@
+package io.github.lookoutldz.bilifollower.component.bilibili
+
+import io.github.lookoutldz.bilifollower.config.GateProperties
+import io.github.lookoutldz.bilifollower.exception.RiskControlException
+import io.github.lookoutldz.bilifollower.exception.RiskCooldownException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/**
+ * Single choke point for every Bilibili request: serializes calls, enforces a minimum interval
+ * between them, and applies exponential-backoff cooldown after risk-control hits.
+ * State is in memory only. A [ReentrantLock] is used instead of `synchronized` to avoid pinning virtual threads.
+ */
+class BilibiliGate(
+	private val clock: Clock,
+	private val sleeper: (Duration) -> Unit,
+	private val props: GateProperties,
+) {
+	private val lock = ReentrantLock()
+
+	// All fields below are guarded by [lock].
+	private var mode = GateMode.OPEN
+	private var cooldownUntil: Instant? = null
+	private var consecutiveHits = 0
+	private var consecutiveSuccesses = 0
+	private var lastCallEnd: Instant? = null
+
+	fun <T> execute(exempt: Boolean = false, block: () -> T): T = lock.withLock {
+		reopenIfCooldownExpired()
+		if (!exempt) {
+			when (mode) {
+				GateMode.STOPPED -> throw RiskCooldownException(null)
+				GateMode.COOLDOWN -> throw RiskCooldownException(
+					// COOLDOWN always has cooldownUntil set (see recordRiskHit).
+					Duration.between(clock.instant(), requireNotNull(cooldownUntil)),
+				)
+				GateMode.OPEN -> Unit
+			}
+		}
+		waitMinInterval()
+		try {
+			val result = block()
+			recordSuccess()
+			result
+		} catch (e: RiskControlException) {
+			recordRiskHit()
+			throw e
+		} finally {
+			lastCallEnd = clock.instant()
+		}
+	}
+
+	fun status(): GateStatus = lock.withLock {
+		reopenIfCooldownExpired()
+		GateStatus(mode, cooldownUntil, consecutiveHits)
+	}
+
+	fun resumeManually() = lock.withLock {
+		mode = GateMode.OPEN
+		cooldownUntil = null
+		consecutiveHits = 0
+		consecutiveSuccesses = 0
+	}
+
+	private fun reopenIfCooldownExpired() {
+		val until = cooldownUntil
+		if (mode == GateMode.COOLDOWN && until != null && !clock.instant().isBefore(until)) {
+			mode = GateMode.OPEN
+			cooldownUntil = null
+		}
+	}
+
+	private fun waitMinInterval() {
+		val last = lastCallEnd ?: return
+		val wait = props.minInterval.minus(Duration.between(last, clock.instant()))
+		if (!wait.isNegative && !wait.isZero) sleeper(wait)
+	}
+
+	private fun recordSuccess() {
+		consecutiveSuccesses++
+		if (consecutiveSuccesses >= props.resetAfterSuccesses) {
+			consecutiveHits = 0
+			consecutiveSuccesses = 0
+		}
+	}
+
+	private fun recordRiskHit() {
+		consecutiveHits++
+		consecutiveSuccesses = 0
+		if (consecutiveHits >= props.maxConsecutiveHits) {
+			mode = GateMode.STOPPED
+			cooldownUntil = null
+			return
+		}
+		val factor = 1L shl (consecutiveHits - 1).coerceAtMost(30)
+		val cooldown = minOf(props.baseCooldown.multipliedBy(factor), props.maxCooldown)
+		mode = GateMode.COOLDOWN
+		cooldownUntil = clock.instant().plus(cooldown)
+	}
+}
