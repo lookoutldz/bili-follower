@@ -1,0 +1,50 @@
+# bili-follower
+
+本地运行的 B 站关注整理工具：同步你的关注列表，按分组整理、批量移动、标记待取关。Kotlin + Spring Boot 后端，Vue 3 前端，打包为单个 jar。
+
+设计文档：`docs/superpowers/specs/2026-11-30-bili-follower-design.md`
+
+## 前置条件
+
+- JDK 25
+- pnpm（仅构建时需要，用于打包前端）
+
+## 构建与运行
+
+```bash
+./gradlew bootJar
+java -jar build/libs/bili-follower.jar
+```
+
+启动后会自动用默认浏览器打开 `http://localhost:8080/`，扫码登录即可。
+
+- 不自动打开浏览器：`--bili-follower.open-browser=false`
+- 修改端口：`--server.port=8081`
+- 修改数据目录：`--bili-follower.data-dir=/path/to/dir`
+
+## 开发模式
+
+两个终端分别运行：
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=dev'
+cd frontend && pnpm dev
+```
+
+前端开发服务器（`http://localhost:5173`）会把 `/api` 代理到后端。
+
+## 数据目录
+
+数据保存在 `~/.bili-follower`（目录权限 700，文件权限 600），包含 SQLite 数据库和**登录 Cookie**。请勿分享或上传该目录。需要重置时直接删除整个目录即可（会同时退出登录）。
+
+## 安全说明
+
+- 服务只绑定 `127.0.0.1`，不对局域网开放。
+- 本地访问过滤器会拒绝 Host 不是 localhost/127.0.0.1 的请求、缺少 `X-Bili-Follower: 1` 头的非 GET 请求，以及来自其他站点的 Origin。
+- 登录 Cookie 只保存在后端，不会发送给前端。
+
+## 风控处理
+
+- 对 B 站的请求最小间隔 1 秒。
+- 触发风控后进入冷却：初始 1 小时，每次连续触发翻倍，最长 8 小时。
+- 连续触发 5 次后停止本次任务。

@@ -12,3 +12,10 @@ Design: `docs/superpowers/specs/2026-11-30-bili-follower-design.md`
 - Backend: allowed
 - Database schema: allowed
 - Existing data: disposable
+
+## Commands
+
+- Build the single jar (includes frontend): `./gradlew bootJar` → `build/libs/bili-follower.jar`
+- Backend tests: `./gradlew test -PskipFrontend`
+- Frontend tests: `cd frontend && pnpm test`
+- Dev mode: `./gradlew bootRun --args='--spring.profiles.active=dev'` and `cd frontend && pnpm dev`
