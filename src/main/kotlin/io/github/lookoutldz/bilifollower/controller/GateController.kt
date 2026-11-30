@@ -24,11 +24,5 @@ class GateController(private val gate: BilibiliGate) {
 		return response()
 	}
 
-	private fun response(): GateStatusResponse {
-		val status = gate.status()
-		val remaining = if (status.mode == GateMode.COOLDOWN) gate.cooldownRemaining() else null
-		return GateStatusResponse(
-			status.mode, status.cooldownUntil, remaining?.seconds?.coerceAtLeast(0), status.consecutiveHits,
-		)
-	}
+	private fun response() = GateStatusResponse.of(gate)
 }
