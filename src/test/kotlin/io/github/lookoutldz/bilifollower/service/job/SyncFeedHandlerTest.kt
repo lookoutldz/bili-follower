@@ -1,5 +1,6 @@
 package io.github.lookoutldz.bilifollower.service.job
 
+import io.github.lookoutldz.bilifollower.component.bilibili.BilibiliGate
 import io.github.lookoutldz.bilifollower.component.bilibili.CredentialStore
 import io.github.lookoutldz.bilifollower.entity.Follower
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
@@ -15,14 +16,19 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import java.nio.file.Files
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
 import org.springframework.http.MediaType
 import org.springframework.test.web.client.ExpectedCount.manyTimes
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -31,7 +37,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @SpringBootTest
-@Import(MockBilibiliConfig::class)
+@Import(MockBilibiliConfig::class, SyncFeedHandlerTest.FixedClockConfig::class)
 class SyncFeedHandlerTest @Autowired constructor(
 	private val handler: SyncFeedHandler,
 	private val server: MockRestServiceServer,
@@ -39,13 +45,22 @@ class SyncFeedHandlerTest @Autowired constructor(
 	private val followers: FollowerRepository,
 	private val videos: VideoRepository,
 	private val mapper: ObjectMapper,
+	private val gate: BilibiliGate,
 ) {
+
+	@TestConfiguration
+	class FixedClockConfig {
+		@Bean
+		@Primary
+		fun fixedClock(): Clock = Clock.fixed(NOW, ZoneOffset.UTC)
+	}
 
 	private fun json(name: String) = withSuccess(Fixtures.load(name), MediaType.APPLICATION_JSON)
 
 	@BeforeEach
 	fun reset() {
 		server.reset()
+		gate.resumeManually() // the risk-control test leaves the gate cooling down
 		videos.deleteAll()
 		followers.deleteAll()
 		store.clear()
@@ -147,10 +162,48 @@ class SyncFeedHandlerTest @Autowired constructor(
 	}
 
 	@Test
+	fun `a video older than the cutoff does not count as seen`() {
+		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1"))).andRespond(json("feed_page1.json"))
+		val cutoff = 1760085000L
+		val cursor = """{"offset":null,"page":1,"cutoff":$cutoff,"seen":[]}"""
+
+		assertIs<StepOutcome.Finished>(handler.step(ctx(cursor)))
+
+		assertNull(followers.findById(1001).get().quietSince)
+		assertEquals(Instant.ofEpochSecond(cutoff), followers.findById(1002).get().quietSince)
+	}
+
+	@Test
+	fun `hasMore with a blank offset ends early without marking`() {
+		val body = Fixtures.load("feed_page1.json").replace("\"offset\": \"111111111111111111\"", "\"offset\": \"\"")
+		server.expect(requestTo(org.hamcrest.Matchers.containsString("page=1")))
+			.andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+
+		val out = assertIs<StepOutcome.Finished>(handler.step(ctx(prepareLong().cursor)))
+
+		assertEquals("动态流分页异常，已提前结束", out.message)
+		assertEquals(2, out.doneDelta)
+		assertNull(followers.findById(1003).get().quietSince)
+	}
+
+	@Test
+	fun `two empty pages in a row with hasMore end early without marking`() {
+		val empty = """{"code":0,"message":"0","data":{"has_more":true,"offset":"5","items":[]}}"""
+		server.expect(manyTimes(), requestTo(org.hamcrest.Matchers.containsString("feed/all")))
+			.andRespond(withSuccess(empty, MediaType.APPLICATION_JSON))
+
+		val first = assertIs<StepOutcome.Progress>(handler.step(ctx(prepareLong().cursor)))
+		val second = assertIs<StepOutcome.Finished>(handler.step(ctx(first.cursor)))
+
+		assertEquals("动态流分页异常，已提前结束", second.message)
+		assertNull(followers.findById(1003).get().quietSince)
+	}
+
+	@Test
 	fun `prepare uses the setting by default and rejects bad params`() {
 		val cursor = mapper.readTree(handler.prepare("{}").cursor)
-		val expected = Instant.now().minusSeconds(180L * 86400).epochSecond
-		assertTrue(kotlin.math.abs(cursor.get("cutoff").asLong() - expected) < 60)
+		val expected = NOW.minusSeconds(180L * 86400).epochSecond
+		assertTrue(cursor.get("cutoff").asLong() == expected)
 		assertEquals(1, cursor.get("page").asInt())
 
 		assertFailsWith<BadRequestException> { handler.prepare("""{"lookbackDays": 0}""") }
@@ -158,6 +211,7 @@ class SyncFeedHandlerTest @Autowired constructor(
 	}
 
 	companion object {
+		private val NOW: Instant = Instant.parse("2026-11-30T00:00:00Z")
 		private val dataDir = Files.createTempDirectory("bili-follower-test")
 
 		@JvmStatic

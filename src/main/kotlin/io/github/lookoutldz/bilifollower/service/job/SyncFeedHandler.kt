@@ -40,6 +40,7 @@ class SyncFeedHandler(
 		val cutoff: Long = 0,
 		val seen: List<Long> = emptyList(),
 		val videos: Int = 0,
+		val emptyPages: Int = 0,
 	)
 
 	override fun prepare(params: String): Prepared {
@@ -64,7 +65,7 @@ class SyncFeedHandler(
 
 		val page = feed.page(cursor.offset, cursor.page)
 		persister.saveVideos(page.videos, VideoSource.FEED)
-		val seen = LinkedHashSet(cursor.seen).apply { addAll(page.videos.map { it.mid }) }
+		val seen = LinkedHashSet(cursor.seen).apply { addAll(page.videos.filter { !it.pubAt.isBefore(cutoff) }.map { it.mid }) }
 		val done = page.videos.size
 		val total = cursor.videos + done
 
@@ -73,10 +74,16 @@ class SyncFeedHandler(
 			persister.markQuietSince(cutoff, seen)
 			return StepOutcome.Finished("已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）", done)
 		}
+		// hasMore without a usable next offset (or repeated empty pages) would re-request the same pages: stop, don't mark.
+		val empty = page.videos.isEmpty() && page.oldestPubAt == null
+		val emptyPages = if (empty) cursor.emptyPages + 1 else 0
+		if (page.offset.isNullOrBlank() || emptyPages >= 2) {
+			return StepOutcome.Finished("动态流分页异常，已提前结束", done)
+		}
 		if (cursor.page >= MAX_PAGES) {
 			return StepOutcome.Finished("已获取 $total 个视频，已达到 $MAX_PAGES 页上限，未标记长期未更新的人", done)
 		}
-		val next = Cursor(page.offset, cursor.page + 1, cursor.cutoff, seen.toList(), total)
+		val next = Cursor(page.offset, cursor.page + 1, cursor.cutoff, seen.toList(), total, emptyPages)
 		return StepOutcome.Progress(mapper.writeValueAsString(next), done, 0, "已获取 $total 个视频（覆盖 ${seen.size} 位 UP 主）")
 	}
 
