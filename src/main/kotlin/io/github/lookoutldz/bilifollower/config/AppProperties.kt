@@ -7,4 +7,5 @@ import java.nio.file.Path
 data class AppProperties(
 	val dataDir: Path = Path.of(System.getProperty("user.home"), ".bili-follower"),
 	val openBrowser: Boolean = true,
+	val devOrigins: List<String> = emptyList(),
 )
