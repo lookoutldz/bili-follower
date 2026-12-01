@@ -11,7 +11,6 @@ import io.github.lookoutldz.bilifollower.exception.ErrorResponses
 import io.github.lookoutldz.bilifollower.repository.FollowGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerGroupRepository
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
-import io.github.lookoutldz.bilifollower.repository.PendingUnfollowRepository
 import io.github.lookoutldz.bilifollower.service.GroupRules.DEFAULT_TAG_ID
 import io.github.lookoutldz.bilifollower.service.GroupRules.SPECIAL_FOLLOW_ID
 import io.github.lookoutldz.bilifollower.service.GroupRules.SPECIAL_IDS
@@ -24,7 +23,6 @@ class GroupService(
 	private val groups: FollowGroupRepository,
 	private val followerGroups: FollowerGroupRepository,
 	private val followers: FollowerRepository,
-	private val pending: PendingUnfollowRepository,
 	private val persister: GroupPersister,
 	private val errors: ErrorResponses,
 ) {
@@ -48,7 +46,6 @@ class GroupService(
 		allGroups.filter { !it.isSpecial && it.tagId !in SPECIAL_IDS }.sortedBy { it.name }
 			.mapTo(result) { GroupResponse(GroupKind.CUSTOM, it.tagId, it.name, countByTag[it.tagId] ?: 0) }
 		result += GroupResponse(GroupKind.DEACTIVATED, null, "已注销", allFollowers.count { it.isDeactivated })
-		result += GroupResponse(GroupKind.PENDING, null, "待取关", pending.count().toInt())
 		return result
 	}
 

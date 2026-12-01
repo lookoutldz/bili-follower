@@ -17,8 +17,6 @@ export function scopeOf(group: Group): { scope: FollowerScope; tagId: number | n
       return { scope: 'GROUP', tagId: group.tagId }
     case 'DEACTIVATED':
       return { scope: 'DEACTIVATED', tagId: null }
-    case 'PENDING':
-      return { scope: 'PENDING', tagId: null }
   }
 }
 

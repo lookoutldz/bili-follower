@@ -1,6 +1,6 @@
 /** 后端接口的 JSON 结构。 */
 
-export type GroupKind = 'ALL' | 'UNGROUPED' | 'CUSTOM' | 'SPECIAL_FOLLOW' | 'DEACTIVATED' | 'PENDING'
+export type GroupKind = 'ALL' | 'UNGROUPED' | 'CUSTOM' | 'SPECIAL_FOLLOW' | 'DEACTIVATED'
 
 export interface Group {
   kind: GroupKind
@@ -9,7 +9,7 @@ export interface Group {
   count: number
 }
 
-export type FollowerScope = 'ALL' | 'UNGROUPED' | 'GROUP' | 'DEACTIVATED' | 'PENDING'
+export type FollowerScope = 'ALL' | 'UNGROUPED' | 'GROUP' | 'DEACTIVATED'
 export type FollowerSort = 'FOLLOWED_DESC' | 'FOLLOWED_ASC' | 'LAST_UPLOAD_DESC' | 'NAME_ASC'
 
 export interface VideoBrief {

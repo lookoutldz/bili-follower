@@ -74,14 +74,12 @@ class FollowerQueryServiceTest @Autowired constructor(
 		relate(1, 12)
 		relate(2, -10)
 		relate(3, 12, -10)
-		pending.save(PendingUnfollow(5, now, null))
 
 		assertEquals(5L, service.query(FollowerQuery()).total)
 		assertEquals(listOf(2L, 4L, 5L), mids(FollowerQuery(scope = FollowerScope.UNGROUPED)).sorted())
 		assertEquals(listOf(1L, 3L), mids(FollowerQuery(scope = FollowerScope.GROUP, tagId = 12)).sorted())
 		assertEquals(listOf(2L, 3L), mids(FollowerQuery(scope = FollowerScope.GROUP, tagId = -10)).sorted())
 		assertEquals(listOf(4L), mids(FollowerQuery(scope = FollowerScope.DEACTIVATED)))
-		assertEquals(listOf(5L), mids(FollowerQuery(scope = FollowerScope.PENDING)))
 	}
 
 	@Test

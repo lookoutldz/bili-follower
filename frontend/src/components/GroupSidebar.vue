@@ -8,7 +8,6 @@ import {
   RotateCwIcon,
   StarIcon,
   Trash2Icon,
-  UserMinusIcon,
   UsersIcon,
   UserXIcon,
 } from '@lucide/vue'
@@ -56,7 +55,6 @@ const icons: Record<GroupKind, Component> = {
   SPECIAL_FOLLOW: StarIcon,
   CUSTOM: FolderIcon,
   DEACTIVATED: UserXIcon,
-  PENDING: UserMinusIcon,
 }
 
 const sections = computed(() => {
@@ -64,7 +62,7 @@ const sections = computed(() => {
   return {
     top: all.filter((g) => g.kind === 'ALL' || g.kind === 'UNGROUPED' || g.kind === 'SPECIAL_FOLLOW'),
     custom: all.filter((g) => g.kind === 'CUSTOM'),
-    bottom: all.filter((g) => g.kind === 'DEACTIVATED' || g.kind === 'PENDING'),
+    bottom: all.filter((g) => g.kind === 'DEACTIVATED'),
   }
 })
 

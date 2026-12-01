@@ -9,7 +9,6 @@ const groups: Group[] = [
   { kind: 'SPECIAL_FOLLOW', tagId: -10, name: '特别关注', count: 1 },
   { kind: 'CUSTOM', tagId: 7, name: '游戏', count: 2 },
   { kind: 'DEACTIVATED', tagId: null, name: '已注销', count: 0 },
-  { kind: 'PENDING', tagId: null, name: '待取关', count: 0 },
 ]
 
 describe('scopeOf', () => {
@@ -19,7 +18,6 @@ describe('scopeOf', () => {
     expect(scopeOf(groups[2])).toEqual({ scope: 'GROUP', tagId: -10 })
     expect(scopeOf(groups[3])).toEqual({ scope: 'GROUP', tagId: 7 })
     expect(scopeOf(groups[4])).toEqual({ scope: 'DEACTIVATED', tagId: null })
-    expect(scopeOf(groups[5])).toEqual({ scope: 'PENDING', tagId: null })
   })
 })
 
@@ -39,6 +37,6 @@ describe('canDropOn', () => {
     expect(canDropOn({ ...groups[3], tagId: 8 }, current)).toBe(true)
     expect(canDropOn(groups[2], current)).toBe(true)
     expect(canDropOn(groups[2], groups[2])).toBe(false)
-    for (const g of [groups[0], groups[1], groups[4], groups[5]]) expect(canDropOn(g, current)).toBe(false)
+    for (const g of [groups[0], groups[1], groups[4]]) expect(canDropOn(g, current)).toBe(false)
   })
 })

@@ -5,7 +5,6 @@ import io.github.lookoutldz.bilifollower.dto.GroupKind
 import io.github.lookoutldz.bilifollower.entity.FollowGroup
 import io.github.lookoutldz.bilifollower.entity.Follower
 import io.github.lookoutldz.bilifollower.entity.FollowerGroup
-import io.github.lookoutldz.bilifollower.entity.PendingUnfollow
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import io.github.lookoutldz.bilifollower.exception.RiskControlException
 import io.github.lookoutldz.bilifollower.repository.FollowGroupRepository
@@ -262,13 +261,12 @@ class GroupServiceTest @Autowired constructor(
 	fun listComputesCountsAndOrder() {
 		relate(a, 12, -10)
 		relate(b, 13)
-		pending.save(PendingUnfollow(b, Instant.EPOCH, null))
 
 		val list = service.list()
 
 		assertEquals(
 			listOf(GroupKind.ALL, GroupKind.UNGROUPED, GroupKind.SPECIAL_FOLLOW, GroupKind.CUSTOM, GroupKind.CUSTOM,
-				GroupKind.CUSTOM, GroupKind.DEACTIVATED, GroupKind.PENDING),
+				GroupKind.CUSTOM, GroupKind.DEACTIVATED),
 			list.map { it.kind },
 		)
 		assertEquals(listOf(3, 1, 1), list.take(3).map { it.count })
@@ -277,7 +275,6 @@ class GroupServiceTest @Autowired constructor(
 		assertEquals(1, custom.first { it.tagId == 12L }.count)
 		assertEquals(0, custom.first { it.tagId == 14L }.count)
 		assertEquals(1, list.first { it.kind == GroupKind.DEACTIVATED }.count)
-		assertEquals(1, list.first { it.kind == GroupKind.PENDING }.count)
 		assertNotNull(list.first { it.kind == GroupKind.SPECIAL_FOLLOW }.tagId)
 	}
 

@@ -32,7 +32,7 @@ class FollowerQueryService(
 		val relations = followerGroups.findAll()
 		val pendingMids = pending.findAll().mapTo(HashSet()) { it.mid }
 		val tagMembers = relations.filter { it.tagId == query.tagId }.mapTo(HashSet()) { it.mid }
-		val ctx = Context(GroupRules.midsInCustomGroups(relations), tagMembers, pendingMids)
+		val ctx = Context(GroupRules.midsInCustomGroups(relations), tagMembers)
 		val matching = followers.findAll().filter { matches(it, query, ctx) }
 			.sortedWith(comparator(query.sort))
 		val from = (query.page - 1).toLong() * query.size
@@ -53,7 +53,7 @@ class FollowerQueryService(
 		if (query.inactiveMonths != null && query.inactiveMonths < 0) throw BadRequestException("inactiveMonths 不能为负数")
 	}
 
-	private class Context(val customMids: Set<Long>, val tagMembers: Set<Long>, val pendingMids: Set<Long>)
+	private class Context(val customMids: Set<Long>, val tagMembers: Set<Long>)
 
 	private fun matches(f: Follower, query: FollowerQuery, ctx: Context): Boolean =
 		scopeMatches(f, query.scope, ctx) &&
@@ -67,7 +67,6 @@ class FollowerQueryService(
 		FollowerScope.UNGROUPED -> f.mid !in ctx.customMids
 		FollowerScope.GROUP -> f.mid in ctx.tagMembers
 		FollowerScope.DEACTIVATED -> f.isDeactivated
-		FollowerScope.PENDING -> f.mid in ctx.pendingMids
 	}
 
 	private fun inactiveMatches(f: Follower, months: Int?): Boolean {
