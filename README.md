@@ -11,12 +11,21 @@
 
 ## 构建与运行
 
+在项目根目录一键构建并启动（会先打包最新代码，再运行项目内的 jar）：
+
 ```bash
-./gradlew bootJar
+./gradlew bootJar && java -jar build/libs/bili-follower.jar
+```
+
+代码没有改动、已经构建过时，可以跳过构建直接启动：
+
+```bash
 java -jar build/libs/bili-follower.jar
 ```
 
-启动后会自动用默认浏览器打开 `http://localhost:8080/`，扫码登录即可。
+`build/libs/bili-follower.jar` 是构建产物，重新构建或 `./gradlew clean` 会覆盖或删除它；想长期保留某个版本，请把它复制到别处再运行。数据不在这里：以上命令都没有指定数据目录，会直接复用 `~/.bili-follower` 里已有的数据库和登录状态，重新构建或换一个 jar 都不会影响它（见下方「数据目录」）。
+
+启动后会自动用默认浏览器打开 `http://localhost:8080/`，扫码登录即可。按 `Ctrl+C` 停止。
 
 - 不自动打开浏览器：`--bili-follower.open-browser=false`
 - 修改端口：`--server.port=8081`
