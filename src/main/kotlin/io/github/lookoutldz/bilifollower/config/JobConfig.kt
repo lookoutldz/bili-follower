@@ -1,6 +1,7 @@
 package io.github.lookoutldz.bilifollower.config
 
 import io.github.lookoutldz.bilifollower.component.KeepAwake
+import io.github.lookoutldz.bilifollower.component.ProcessLauncher
 import io.github.lookoutldz.bilifollower.component.bilibili.BilibiliGate
 import io.github.lookoutldz.bilifollower.component.events.EventHub
 import io.github.lookoutldz.bilifollower.repository.JobRepository
@@ -40,8 +41,7 @@ class JobConfig {
 
 	@Bean(initMethod = "start", destroyMethod = "stop")
 	fun keepAwake(hub: EventHub, jobs: JobRepository): KeepAwake = KeepAwake(
-		hub, jobs,
-		{ cmd -> ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() },
+		hub, jobs, ProcessLauncher.SYSTEM,
 		{ System.getProperty("os.name").orEmpty().contains("Mac") },
 	)
 }
