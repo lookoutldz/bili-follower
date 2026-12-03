@@ -130,3 +130,9 @@ export interface ImportPreview {
   total: number
   alreadyFollowing: number
 }
+
+export type UiKind = 'WINDOW' | 'BROWSER' | 'NONE'
+
+export interface AppInfo {
+  ui: UiKind
+}

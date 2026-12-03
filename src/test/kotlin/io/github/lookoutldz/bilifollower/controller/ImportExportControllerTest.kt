@@ -2,23 +2,38 @@ package io.github.lookoutldz.bilifollower.controller
 
 import io.github.lookoutldz.bilifollower.entity.Follower
 import io.github.lookoutldz.bilifollower.repository.FollowerRepository
+import io.github.lookoutldz.bilifollower.component.ui.UiManager
+import io.github.lookoutldz.bilifollower.dto.ExportFile
+import io.github.lookoutldz.bilifollower.exception.BadRequestException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.HttpHeaders
 import org.springframework.mock.web.MockMultipartFile
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.Mockito.`when`
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readText
 import java.time.Instant
 
 @SpringBootTest
@@ -26,7 +41,12 @@ import java.time.Instant
 class ImportExportControllerTest @Autowired constructor(
 	private val mvc: MockMvc,
 	private val followers: FollowerRepository,
+	private val objectMapper: ObjectMapper,
 ) {
+
+	@MockitoBean
+	private lateinit var ui: UiManager
+
 
 	@BeforeEach
 	fun reset() {
@@ -82,6 +102,64 @@ class ImportExportControllerTest @Autowired constructor(
 	fun `both endpoints require the client header`() {
 		mvc.perform(upload("[]".toByteArray(), header = false)).andExpect(status().isForbidden)
 		mvc.perform(get("/api/export").header(HttpHeaders.HOST, "localhost")).andExpect(status().isForbidden)
+	}
+
+	private fun save() = post("/api/export:save").header(HttpHeaders.HOST, "localhost").header("X-Bili-Follower", "1")
+
+	@Test
+	fun `save writes the export to the chosen file`(@TempDir tempDir: Path) {
+		val target = tempDir.resolve("out.json")
+		`when`(ui.chooseSaveFile(anyString())).thenReturn(target)
+
+		mvc.perform(save())
+			.andExpect(status().isOk)
+			.andExpect(jsonPath("$.path").value(target.toString()))
+
+		val written = objectMapper.readValue(target.readText(), ExportFile::class.java)
+		assertEquals("bili-follower/v1", written.format)
+		assertEquals(listOf(2L), written.followings.map { it.mid })
+	}
+
+	@Test
+	fun `save suggests the timestamped name`(@TempDir tempDir: Path) {
+		var suggested: String? = null
+		`when`(ui.chooseSaveFile(anyString())).thenAnswer {
+			suggested = it.getArgument(0)
+			tempDir.resolve("out.json")
+		}
+
+		mvc.perform(save()).andExpect(status().isOk)
+
+		assertTrue(Regex("""bili-follower-\d{8}-\d{4}\.json""").matches(suggested.orEmpty()), suggested)
+	}
+
+	@Test
+	fun `save cancelled returns no content`(@TempDir tempDir: Path) {
+		`when`(ui.chooseSaveFile(anyString())).thenReturn(null)
+
+		mvc.perform(save()).andExpect(status().isNoContent)
+
+		assertTrue(tempDir.listDirectoryEntries().isEmpty())
+	}
+
+	@Test
+	fun `save outside the window is rejected`() {
+		`when`(ui.chooseSaveFile(anyString())).thenThrow(BadRequestException("只有应用窗口支持另存为"))
+
+		mvc.perform(save())
+			.andExpect(status().isBadRequest)
+			.andExpect(jsonPath("$.message").value("只有应用窗口支持另存为"))
+	}
+
+	@Test
+	fun `save into an unwritable location is a 400`(@TempDir tempDir: Path) {
+		val target = tempDir.resolve("missing-dir").resolve("out.json")
+		`when`(ui.chooseSaveFile(anyString())).thenReturn(target)
+
+		mvc.perform(save())
+			.andExpect(status().isBadRequest)
+			.andExpect(jsonPath("$.message").value("无法写入 $target"))
+		assertTrue(!target.exists())
 	}
 
 	companion object {

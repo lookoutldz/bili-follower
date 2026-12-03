@@ -22,10 +22,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAppInfo } from '@/composables/useAppInfo'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { useMe } from '@/composables/useMe'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
-import { api, apiBlob } from '@/lib/api'
+import { api } from '@/lib/api'
+import { exportFollowings } from '@/lib/exportFollowings'
 import type { AppSettings } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -197,18 +199,13 @@ const save = useMutation({
 // ---- 导入导出 ----
 const importOpen = ref(false)
 
+const appInfo = useAppInfo()
 const exporting = useMutation({
-  mutationFn: () => apiBlob('/api/export', 'bili-follower.json'),
-  onSuccess: ({ blob, filename }) => {
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 0)
-    toast.success(`已导出 ${filename}`)
+  // 窗口还没拿到界面形态时按浏览器处理。
+  mutationFn: () => exportFollowings(appInfo.data.value?.ui ?? 'BROWSER'),
+  onSuccess: (outcome) => {
+    if (outcome.kind === 'downloaded') toast.success(`已导出 ${outcome.filename}`)
+    else if (outcome.kind === 'saved') toast.success(`已导出到 ${outcome.path}`)
   },
   onError: (error) => toast.error('导出失败', { description: error.message }),
 })

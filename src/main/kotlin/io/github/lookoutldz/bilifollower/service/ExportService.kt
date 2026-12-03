@@ -8,6 +8,8 @@ import io.github.lookoutldz.bilifollower.repository.FollowerRepository
 import io.github.lookoutldz.bilifollower.repository.VideoRepository
 import org.springframework.stereotype.Service
 import java.time.Clock
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** Builds the export file from local data. Only reads; never calls Bilibili. */
 @Service
@@ -38,7 +40,12 @@ class ExportService(
 		return ExportFile(exportedAt = clock.instant(), followings = items)
 	}
 
+	/** The suggested file name. The user's local time, not UTC: the name tells them when they exported. */
+	fun fileName(file: ExportFile): String =
+		"bili-follower-${FILE_TIME.format(file.exportedAt.atZone(ZoneId.systemDefault()))}.json"
+
 	private companion object {
+		val FILE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
 		const val RECENT_TITLES = 3
 	}
 }
