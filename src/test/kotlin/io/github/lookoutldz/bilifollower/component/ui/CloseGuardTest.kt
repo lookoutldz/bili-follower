@@ -46,6 +46,26 @@ class CloseGuardTest {
 	}
 
 	@Test
+	fun failedJobQueryAsksAndQuitsOnConfirm() {
+		val guard = CloseGuard({ error("database is locked") }, { quits++ })
+
+		guard.requestClose(confirm(true))
+
+		assertEquals(1, asks)
+		assertEquals(1, quits)
+	}
+
+	@Test
+	fun failedJobQueryAsksAndStaysOnCancel() {
+		val guard = CloseGuard({ error("database is locked") }, { quits++ })
+
+		guard.requestClose(confirm(false))
+
+		assertEquals(1, asks)
+		assertEquals(0, quits)
+	}
+
+	@Test
 	fun cooldownJobAlsoAsks() {
 		val jobs = mock(JobRepository::class.java)
 		`when`(jobs.findByStatusIn(listOf(JobStatus.RUNNING, JobStatus.COOLDOWN))).thenReturn(listOf(mock(Job::class.java)))

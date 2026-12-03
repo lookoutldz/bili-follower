@@ -3,6 +3,7 @@ package io.github.lookoutldz.bilifollower.component.ui
 import io.github.lookoutldz.bilifollower.component.ApplicationShutdown
 import io.github.lookoutldz.bilifollower.enumeration.JobStatus
 import io.github.lookoutldz.bilifollower.repository.JobRepository
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 
@@ -19,8 +20,20 @@ class CloseGuard internal constructor(
 		quit = shutdown::request,
 	)
 
-	/** Quits right away when no job is active; otherwise quits only if [confirm] returns true. */
+	private val log = LoggerFactory.getLogger(javaClass)
+
+	/**
+	 * Quits right away when no job is active; otherwise quits only if [confirm] returns true. When the jobs cannot be
+	 * checked, a job may be active, so it asks as well.
+	 */
 	fun requestClose(confirm: () -> Boolean) {
-		if (!activeJobs() || confirm()) quit()
+		if (!anyJobActive() || confirm()) quit()
+	}
+
+	private fun anyJobActive(): Boolean = try {
+		activeJobs()
+	} catch (e: Exception) {
+		log.warn("Could not check for active jobs before closing; asking to be safe", e)
+		true
 	}
 }
