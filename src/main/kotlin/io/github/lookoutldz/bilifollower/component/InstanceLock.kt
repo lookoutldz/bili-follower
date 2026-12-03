@@ -18,11 +18,11 @@ import java.nio.file.StandardOpenOption
 /**
  * Keeps a second copy of the app off the same data directory, where it would share the database and the job queue.
  * Taken before the database opens (see `DataSourceConfig`) and released when the context closes; the operating
- * system drops it if the process dies. When the lock is taken, the running copy's page is opened instead and
+ * system drops it if the process dies. When the lock is taken, the running copy is asked to show its UI instead and
  * [AnotherInstanceRunningException] stops this startup.
  */
 @Component
-class InstanceLock(properties: AppProperties, browser: BrowserOpener) : DisposableBean {
+class InstanceLock(properties: AppProperties, notifier: RunningInstanceNotifier) : DisposableBean {
 
 	private val log = LoggerFactory.getLogger(javaClass)
 	private val urlFile: Path = properties.dataDir.resolve(URL_FILE)
@@ -37,7 +37,7 @@ class InstanceLock(properties: AppProperties, browser: BrowserOpener) : Disposab
 		lock = tryLock(channel) ?: run {
 			channel.close()
 			val url = runningUrl()
-			url?.let(browser::open)
+			url?.let { runCatching { notifier.show(it) }.onFailure { e -> log.warn("Could not notify {}: {}", it, e.message) } }
 			throw AnotherInstanceRunningException(properties.dataDir, url)
 		}
 	}
@@ -48,7 +48,7 @@ class InstanceLock(properties: AppProperties, browser: BrowserOpener) : Disposab
 		publish("http://localhost:$port/")
 	}
 
-	/** Records the page this copy serves, for a later launch to open. */
+	/** Records the page this copy serves, for a later launch to notify. */
 	fun publish(url: String) {
 		try {
 			Files.writeString(urlFile, url)

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test for a packaged app: starts the launcher given as the only argument on a temporary data directory and
-# checks that it serves the page and the API, that a second launch on the same data directory exits on its own, and
-# that "quit" stops it. Used by the release workflow on every OS; also runs locally, e.g.
+# checks that it serves the page and the API (the window is switched off with --bili-follower.ui=none), that a second
+# launch on the same data directory asks the running instance to show itself and then exits on its own, and that
+# "quit" stops it. Used by the release workflow on every OS; also runs locally, e.g.
 #   scripts/smoke-test.sh build/jpackage/image/BiliFollower.app/Contents/MacOS/BiliFollower
 set -euo pipefail
 
@@ -34,7 +35,7 @@ wait_for() {
 }
 
 start() {
-	"$launcher" --server.port="$1" --bili-follower.open-browser=false --bili-follower.data-dir="$app_data_dir" \
+	"$launcher" --server.port="$1" --bili-follower.ui=none --bili-follower.data-dir="$app_data_dir" \
 		>/dev/null 2>&1 &
 	echo $!
 }
@@ -52,6 +53,8 @@ second_pid=$(start $((port + 1)))
 wait_for "! kill -0 $second_pid 2>/dev/null" 60 || fail "a second launch on the same data directory kept running"
 curl -fsS -o /dev/null "http://127.0.0.1:$((port + 1))/" 2>/dev/null && fail "a second launch started its own server"
 curl -fsS -o /dev/null "$base/" || fail "the first instance stopped after a second launch"
+grep -q "Show requested by another launch" "$data_dir/logs/bili-follower.log" \
+	|| fail "a second launch did not ask the running instance to show itself"
 echo "OK single instance"
 
 status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-Bili-Follower: 1' "$base/api/app:quit")
