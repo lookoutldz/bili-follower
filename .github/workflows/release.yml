@@ -9,9 +9,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to stamp on the packages (1–3 numbers, the first 1–255)'
-        required: true
-        default: '1.0.0'
+        description: 'Version to stamp on the packages instead of the project version (1–3 numbers, the first 1–255)'
+        required: false
 
 permissions:
   contents: read
@@ -121,12 +120,18 @@ jobs:
 
       - name: Build packages
         run: |
-          version="${{ inputs.version || '1.0.0' }}"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME#v}"; fi
           # Only the JDK installed above may be used as the toolchain.
-          ./gradlew packageDist -PappVersion="$version" \
-            -Porg.gradle.java.installations.auto-detect=false \
-            -Porg.gradle.java.installations.paths="$JAVA_HOME"
+          args=(-Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.paths="$JAVA_HOME")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            project=$(./gradlew -q properties --property version "${args[@]}" | sed -n 's/^version: //p' | tr -d '\r')
+            if [[ "${GITHUB_REF_NAME#v}" != "$project" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match the project version $project in build.gradle.kts"
+              exit 1
+            fi
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            args+=(-PappVersion="${{ inputs.version }}")
+          fi
+          ./gradlew packageDist "${args[@]}"
 
       - name: Smoke test
         run: scripts/smoke-test.sh "${{ matrix.launcher }}"
