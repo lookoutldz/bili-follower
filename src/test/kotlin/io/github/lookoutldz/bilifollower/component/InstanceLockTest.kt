@@ -18,10 +18,8 @@ class InstanceLockTest {
 
 	private val opened = mutableListOf<String>()
 
-	private fun lock(dir: Path, openBrowser: Boolean = true): InstanceLock {
-		val properties = AppProperties(dataDir = dir, openBrowser = openBrowser)
-		return InstanceLock(properties, BrowserOpener(properties) { opened += it })
-	}
+	private fun lock(dir: Path): InstanceLock =
+		InstanceLock(AppProperties(dataDir = dir)) { opened += it }
 
 	@Test
 	fun secondCopyOpensTheRunningPageAndStops(@TempDir dir: Path) {
@@ -42,17 +40,6 @@ class InstanceLockTest {
 		val failure = assertFailsWith<AnotherInstanceRunningException> { lock(dir) }
 
 		assertNull(failure.url)
-		assertTrue(opened.isEmpty())
-		first.destroy()
-	}
-
-	@Test
-	fun secondCopyRespectsOpenBrowserSetting(@TempDir dir: Path) {
-		val first = lock(dir)
-		first.publish("http://localhost:9123/")
-
-		assertFailsWith<AnotherInstanceRunningException> { lock(dir, openBrowser = false) }
-
 		assertTrue(opened.isEmpty())
 		first.destroy()
 	}

@@ -22,7 +22,7 @@ import java.nio.file.StandardOpenOption
  * [AnotherInstanceRunningException] stops this startup.
  */
 @Component
-class InstanceLock(properties: AppProperties, browser: BrowserOpener) : DisposableBean {
+class InstanceLock(properties: AppProperties, launcher: UrlLauncher) : DisposableBean {
 
 	private val log = LoggerFactory.getLogger(javaClass)
 	private val urlFile: Path = properties.dataDir.resolve(URL_FILE)
@@ -37,7 +37,7 @@ class InstanceLock(properties: AppProperties, browser: BrowserOpener) : Disposab
 		lock = tryLock(channel) ?: run {
 			channel.close()
 			val url = runningUrl()
-			url?.let(browser::open)
+			url?.let { runCatching { launcher.open(it) }.onFailure { e -> log.warn("Could not open {}: {}", it, e.message) } }
 			throw AnotherInstanceRunningException(properties.dataDir, url)
 		}
 	}
