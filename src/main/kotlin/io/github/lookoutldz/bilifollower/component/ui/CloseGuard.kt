@@ -24,10 +24,12 @@ class CloseGuard internal constructor(
 
 	/**
 	 * Quits right away when no job is active; otherwise quits only if [confirm] returns true. When the jobs cannot be
-	 * checked, a job may be active, so it asks as well.
+	 * checked, a job may be active, so it asks as well. Returns whether the app is quitting.
 	 */
-	fun requestClose(confirm: () -> Boolean) {
-		if (!anyJobActive() || confirm()) quit()
+	fun requestClose(confirm: () -> Boolean): Boolean {
+		val quitting = !anyJobActive() || confirm()
+		if (quitting) quit()
+		return quitting
 	}
 
 	private fun anyJobActive(): Boolean = try {

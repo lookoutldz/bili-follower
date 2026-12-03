@@ -1,11 +1,16 @@
 package io.github.lookoutldz.bilifollower.component.ui
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.github.lookoutldz.bilifollower.config.AppProperties
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import org.slf4j.LoggerFactory
 import org.springframework.boot.SpringApplication
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.boot.web.server.WebServer
@@ -190,6 +195,31 @@ class UiManagerTest {
 	}
 
 	@Test
+	fun windowModeWithoutJavafxWarnsAndUsesTheBrowser() {
+		val browser = FakeUi()
+		val window = FakeUi()
+		val manager = manager(UiMode.WINDOW, browser, window, javafx = false)
+
+		val warnings = captureWarnings { manager.start(url) }
+
+		assertEquals(listOf(url), browser.started)
+		assertTrue(window.started.isEmpty())
+		assertEquals(UiKind.BROWSER, manager.kind)
+		assertTrue(warnings.any { "JavaFX" in it }, "warnings: $warnings")
+	}
+
+	@Test
+	fun autoModeWithoutJavafxUsesTheBrowserQuietly() {
+		val browser = FakeUi()
+		val manager = manager(UiMode.AUTO, browser, FakeUi(), javafx = false)
+
+		val warnings = captureWarnings { manager.start(url) }
+
+		assertEquals(listOf(url), browser.started)
+		assertTrue(warnings.isEmpty(), "warnings: $warnings")
+	}
+
+	@Test
 	fun showGoesToTheActiveUi() {
 		val browser = FakeUi()
 		val window = FakeUi()
@@ -253,5 +283,18 @@ class UiManagerTest {
 		val ui = BrowserUi { error("boom") }
 		ui.start(url)
 		ui.show()
+	}
+
+	/** Runs [action] and returns the messages [UiManager] logged at WARN or above meanwhile. */
+	private fun captureWarnings(action: () -> Unit): List<String> {
+		val logger = LoggerFactory.getLogger(UiManager::class.java) as Logger
+		val appender = ListAppender<ILoggingEvent>().apply { start() }
+		logger.addAppender(appender)
+		try {
+			action()
+		} finally {
+			logger.detachAppender(appender)
+		}
+		return appender.list.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }
 	}
 }

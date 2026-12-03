@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useAppInfo } from '@/composables/useAppInfo'
+import { fetchUiKind, useAppInfo } from '@/composables/useAppInfo'
 import { useAppSettings } from '@/composables/useAppSettings'
 import { useMe } from '@/composables/useMe'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
@@ -199,10 +199,11 @@ const save = useMutation({
 // ---- 导入导出 ----
 const importOpen = ref(false)
 
-const appInfo = useAppInfo()
+// 提前取界面形态，导出时通常已在缓存里。
+useAppInfo()
 const exporting = useMutation({
-  // 窗口还没拿到界面形态时按浏览器处理。
-  mutationFn: () => exportFollowings(appInfo.data.value?.ui ?? 'BROWSER'),
+  // 导出方式取决于界面形态，必须用真实值：窗口里走浏览器下载会什么也得不到。
+  mutationFn: async () => exportFollowings(await fetchUiKind(queryClient)),
   onSuccess: (outcome) => {
     if (outcome.kind === 'downloaded') toast.success(`已导出 ${outcome.filename}`)
     else if (outcome.kind === 'saved') toast.success(`已导出到 ${outcome.path}`)

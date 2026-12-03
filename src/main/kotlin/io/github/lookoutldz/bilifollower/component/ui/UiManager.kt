@@ -51,7 +51,11 @@ class UiManager internal constructor(
 	}
 
 	fun start(url: String) {
-		when (resolveUiKind(properties.ui, javafxAvailable())) {
+		val javafx = javafxAvailable()
+		if (properties.ui == UiMode.WINDOW && !javafx) {
+			log.warn("bili-follower.ui=window, but JavaFX is not in this runtime; opening the browser instead")
+		}
+		when (resolveUiKind(properties.ui, javafx)) {
 			UiKind.NONE -> use(UiKind.NONE, NoUi)
 			UiKind.BROWSER -> startBrowser(url)
 			UiKind.WINDOW -> startWindow(url)

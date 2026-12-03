@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class CloseGuardTest {
 
@@ -49,20 +51,29 @@ class CloseGuardTest {
 	fun failedJobQueryAsksAndQuitsOnConfirm() {
 		val guard = CloseGuard({ error("database is locked") }, { quits++ })
 
-		guard.requestClose(confirm(true))
+		val quitting = guard.requestClose(confirm(true))
 
 		assertEquals(1, asks)
 		assertEquals(1, quits)
+		assertTrue(quitting)
 	}
 
 	@Test
 	fun failedJobQueryAsksAndStaysOnCancel() {
 		val guard = CloseGuard({ error("database is locked") }, { quits++ })
 
-		guard.requestClose(confirm(false))
+		val quitting = guard.requestClose(confirm(false))
 
 		assertEquals(1, asks)
 		assertEquals(0, quits)
+		assertFalse(quitting)
+	}
+
+	@Test
+	fun reportsWhetherItQuits() {
+		assertTrue(guard(false).requestClose(confirm(true)))
+		assertTrue(guard(true).requestClose(confirm(true)))
+		assertFalse(guard(true).requestClose(confirm(false)))
 	}
 
 	@Test

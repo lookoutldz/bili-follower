@@ -195,7 +195,8 @@ class JavaFxWindow(
 		if (confirmingClose) return
 		confirmingClose = true
 		try {
-			closeGuard.requestClose { confirmQuit(stage) }
+			// The app takes a moment to shut down; hiding the window right away shows the close was accepted.
+			if (closeGuard.requestClose { confirmQuit(stage) }) stage.hide()
 		} catch (e: Exception) {
 			log.error("Could not handle closing the window", e)
 		} finally {
