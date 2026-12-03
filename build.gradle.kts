@@ -221,6 +221,15 @@ val appName = "BiliFollower"
 val packageVersion = providers.gradleProperty("appVersion").orElse(version.toString())
 val packagingLauncher = javaToolchains.launcherFor(java.toolchain)
 val jpackageDir = layout.buildDirectory.dir("jpackage")
+// Made by packaging/icons/generate.sh. The installer needs it too: it does not take the main
+// launcher's icon from the app image (Linux shortcut, macOS dmg volume icon).
+val appIcon = layout.projectDirectory.file(
+	"packaging/icons/$appName." + when {
+		isMac -> "icns"
+		isWindows -> "ico"
+		else -> "png"
+	},
+)
 
 val jlinkRuntime = tasks.register<JlinkRuntime>("jlinkRuntime") {
 	group = "distribution"
@@ -245,12 +254,13 @@ val jpackageImage = tasks.register<JPackage>("jpackageImage") {
 	group = "distribution"
 	description = "Builds the app image (folder with launcher and runtime) for the current OS."
 	javaLauncher = packagingLauncher
-	sources.from(jpackageInput, jlinkRuntime)
+	sources.from(jpackageInput, jlinkRuntime, appIcon)
 	appVersion = packageVersion
 	destination = jpackageDir.map { it.dir("image") }
 	arguments.addAll(
 		"--type", "app-image",
 		"--name", appName,
+		"--icon", appIcon.asFile.path,
 		"--vendor", "lookoutldz",
 		"--description", "Organize your Bilibili followings locally",
 		"--input", jpackageDir.get().dir("input").asFile.path,
@@ -267,10 +277,10 @@ val jpackageInstaller = tasks.register<JPackage>("jpackageInstaller") {
 	group = "distribution"
 	description = "Builds the installer for the current OS: dmg (macOS), msi (Windows) or deb (Linux)."
 	javaLauncher = packagingLauncher
-	sources.from(jpackageImage)
+	sources.from(jpackageImage, appIcon)
 	appVersion = packageVersion
 	destination = jpackageDir.map { it.dir("installer") }
-	arguments.addAll("--name", appName, "--app-image", imageDir.get().asFile.path)
+	arguments.addAll("--name", appName, "--app-image", imageDir.get().asFile.path, "--icon", appIcon.asFile.path)
 	when {
 		isMac -> arguments.addAll("--type", "dmg")
 		isWindows -> arguments.addAll(
