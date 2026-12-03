@@ -123,13 +123,17 @@ class JavaFxWindow(
 			}
 		}
 		engine.createPopupHandler = Callback {
-			// A throwaway engine for the new window: its first real address goes to the browser.
+			// A throwaway engine for the new window: its first real address goes to the browser, then it stops loading.
 			WebEngine().apply {
 				var handled = false
 				locationProperty().addListener { _, _, location ->
 					if (!handled && !location.isNullOrEmpty() && location != "about:blank") {
 						handled = true
 						openInBrowser(location)
+						Platform.runLater {
+							loadWorker.cancel()
+							load(null)
+						}
 					}
 				}
 			}
