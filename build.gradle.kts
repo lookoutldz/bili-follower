@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.lookoutldz"
-version = "0.0.1-SNAPSHOT"
+version = "1.0.0"
 
 java {
 	toolchain {
@@ -103,7 +103,8 @@ tasks.bootJar {
 // ---- Native packages ----
 // Links a trimmed Java runtime from the toolchain JDK, then wraps it with the boot jar into an app image and an
 // installer for the current OS (jpackage cannot build for other systems). The JDK must be exactly
-// `packagingJdkVersion`, so every package bundles the same runtime. Pass -PappVersion=1.2.3 to set the version.
+// `packagingJdkVersion`, so every package bundles the same runtime. Packages carry the project version unless
+// -PappVersion=1.2.3 overrides it.
 
 /** A task that runs tools from the toolchain JDK's `bin` directory. */
 abstract class JdkToolTask : DefaultTask() {
@@ -190,7 +191,7 @@ val arch = when (val a = System.getProperty("os.arch").lowercase()) {
 	else -> a
 }
 val appName = "BiliFollower"
-val packageVersion = providers.gradleProperty("appVersion").orElse(version.toString().removeSuffix("-SNAPSHOT"))
+val packageVersion = providers.gradleProperty("appVersion").orElse(version.toString())
 val packagingLauncher = javaToolchains.launcherFor(java.toolchain)
 val jpackageDir = layout.buildDirectory.dir("jpackage")
 
