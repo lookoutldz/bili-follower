@@ -4,6 +4,7 @@ import io.github.lookoutldz.bilifollower.component.UrlLauncher
 import io.github.lookoutldz.bilifollower.component.ui.CloseGuard
 import io.github.lookoutldz.bilifollower.component.ui.LocalPagePolicy
 import io.github.lookoutldz.bilifollower.component.ui.Ui
+import io.github.lookoutldz.bilifollower.component.ui.fitWindowSize
 import javafx.application.Platform
 import javafx.scene.Scene
 import javafx.scene.control.Alert
@@ -13,6 +14,7 @@ import javafx.scene.image.Image
 import javafx.scene.web.WebEngine
 import javafx.scene.web.WebView
 import javafx.stage.FileChooser
+import javafx.stage.Screen
 import javafx.stage.Stage
 import javafx.util.Callback
 import org.slf4j.LoggerFactory
@@ -129,12 +131,14 @@ class JavaFxWindow(
 		// Keeps the page's localStorage (theme and the like) across starts.
 		engine.userDataDirectory = dataDir.resolve("webview").toFile()
 		keepExternalPagesOut(engine, url, policy)
+		val screen = Screen.getPrimary().visualBounds
+		val size = fitWindowSize(screen.width, screen.height)
 		return Stage().apply {
 			title = "bili-follower"
 			JavaFxWindow::class.java.getResourceAsStream(ICON)?.use { icons += Image(it) }
-			scene = Scene(view, 1280.0, 820.0)
-			minWidth = 960.0
-			minHeight = 640.0
+			scene = Scene(view, size.width, size.height)
+			minWidth = size.minWidth
+			minHeight = size.minHeight
 			setOnCloseRequest { event ->
 				event.consume()
 				requestClose(this)
