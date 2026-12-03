@@ -75,15 +75,27 @@ class UiManager internal constructor(
 			created = window()
 			created.start(url)
 			use(UiKind.WINDOW, created)
-		} catch (e: Exception) {
+		} catch (e: Throwable) {
+			// Missing native libraries or JavaFX classes surface as errors; only a broken JVM is not worth a fallback.
+			if (e is VirtualMachineError) throw e
 			log.warn("Could not open the app window, falling back to the browser", e)
-			// A half-started window may still hold the JavaFX platform.
-			try {
-				created?.close()
-			} catch (closeFailure: Exception) {
-				log.warn("Could not close the app window that failed to start", closeFailure)
-			}
+			created?.let(::closeInBackground)
 			startBrowser(url)
+		}
+	}
+
+	/**
+	 * Closes a window that failed to start without waiting for it: a half-started window may still hold the JavaFX
+	 * platform, and shutting that down can hang when the toolkit never came up.
+	 */
+	private fun closeInBackground(failed: Ui) {
+		Thread.ofPlatform().daemon().name("close-failed-window").start {
+			try {
+				failed.close()
+			} catch (e: Throwable) {
+				log.warn("Could not close the app window that failed to start", e)
+				if (e is VirtualMachineError) throw e
+			}
 		}
 	}
 

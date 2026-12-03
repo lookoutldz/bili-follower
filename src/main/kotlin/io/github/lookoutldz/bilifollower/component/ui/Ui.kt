@@ -17,6 +17,7 @@ interface Ui {
 	fun chooseSaveFile(suggestedName: String): Path? =
 		throw UnsupportedOperationException("Only the app window can show a save dialog")
 
+	/** Ends the interface. Must not wait on a UI toolkit, which may be stuck or may never have started. */
 	fun close() {}
 }
 

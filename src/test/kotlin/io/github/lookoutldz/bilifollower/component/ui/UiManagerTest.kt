@@ -2,6 +2,7 @@ package io.github.lookoutldz.bilifollower.component.ui
 
 import io.github.lookoutldz.bilifollower.config.AppProperties
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
@@ -10,6 +11,9 @@ import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.boot.web.server.WebServer
 import org.springframework.boot.web.server.context.ConfigurableWebServerApplicationContext
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -18,15 +22,28 @@ class UiManagerTest {
 
 	private val url = "http://localhost:9123/"
 
-	/** A [Ui] that records what it was asked to do; [failOnStart] and [failOnClose] make those calls throw. */
-	private class FakeUi(private val failOnStart: Boolean = false, private val failOnClose: Boolean = false) : Ui {
+	/**
+	 * A [Ui] that records what it was asked to do. [startFailure] and [closeFailure] are thrown from those calls;
+	 * [closeBlocker] makes `close` wait until it is released.
+	 */
+	private class FakeUi(
+		private val startFailure: Throwable? = null,
+		private val closeFailure: Throwable? = null,
+		private val closeBlocker: CountDownLatch? = null,
+	) : Ui {
 		val started = mutableListOf<String>()
 		var shown = 0
-		var closed = 0
+		private val closeCalls = AtomicInteger()
+		private val closeCalled = CountDownLatch(1)
+
+		val closed get() = closeCalls.get()
+
+		/** Waits briefly for `close`, which the manager may call from another thread. */
+		fun awaitClose() = closeCalled.await(5, TimeUnit.SECONDS)
 
 		override fun start(url: String) {
 			started += url
-			if (failOnStart) error("no window")
+			startFailure?.let { throw it }
 		}
 
 		override fun show() {
@@ -34,8 +51,10 @@ class UiManagerTest {
 		}
 
 		override fun close() {
-			closed++
-			if (failOnClose) error("cannot close")
+			closeCalls.incrementAndGet()
+			closeCalled.countDown()
+			closeBlocker?.await()
+			closeFailure?.let { throw it }
 		}
 	}
 
@@ -76,27 +95,98 @@ class UiManagerTest {
 	@Test
 	fun windowFailureFallsBackToBrowser() {
 		val browser = FakeUi()
-		val window = FakeUi(failOnStart = true)
+		val window = FakeUi(startFailure = IllegalStateException("no window"))
 		val manager = manager(UiMode.WINDOW, browser, window)
 
 		manager.onReady(event(9123))
 
 		assertEquals(listOf(url), browser.started)
 		assertEquals(UiKind.BROWSER, manager.kind)
-		assertEquals(1, window.closed)
+		assertTrue(window.awaitClose())
 	}
 
 	@Test
 	fun windowThatFailsToCloseStillFallsBackToBrowser() {
 		val browser = FakeUi()
-		val window = FakeUi(failOnStart = true, failOnClose = true)
+		val window = FakeUi(startFailure = IllegalStateException("no window"), closeFailure = IllegalStateException("cannot close"))
 		val manager = manager(UiMode.WINDOW, browser, window)
 
 		manager.start(url)
 
-		assertEquals(1, window.closed)
+		assertTrue(window.awaitClose())
 		assertEquals(listOf(url), browser.started)
 		assertEquals(UiKind.BROWSER, manager.kind)
+	}
+
+	@Test
+	fun windowWhoseCloseBlocksDoesNotDelayTheBrowser() {
+		val browser = FakeUi()
+		val release = CountDownLatch(1)
+		val window = FakeUi(startFailure = IllegalStateException("no window"), closeBlocker = release)
+		val manager = manager(UiMode.WINDOW, browser, window)
+
+		try {
+			assertTimeoutPreemptively(Duration.ofSeconds(2)) { manager.start(url) }
+
+			assertEquals(listOf(url), browser.started)
+			assertEquals(UiKind.BROWSER, manager.kind)
+			assertTrue(window.awaitClose())
+		} finally {
+			release.countDown()
+		}
+	}
+
+	@Test
+	fun windowStartErrorStillFallsBackToBrowser() {
+		val browser = FakeUi()
+		val window = FakeUi(startFailure = NoClassDefFoundError("javafx/application/Platform"))
+		val manager = manager(UiMode.WINDOW, browser, window)
+
+		manager.start(url)
+
+		assertEquals(listOf(url), browser.started)
+		assertEquals(UiKind.BROWSER, manager.kind)
+	}
+
+	@Test
+	fun windowCloseErrorStillFallsBackToBrowser() {
+		val browser = FakeUi()
+		val window = FakeUi(
+			startFailure = IllegalStateException("no window"),
+			closeFailure = NoClassDefFoundError("com/sun/javafx/tk/Toolkit"),
+		)
+		val manager = manager(UiMode.WINDOW, browser, window)
+
+		manager.start(url)
+
+		assertTrue(window.awaitClose())
+		assertEquals(listOf(url), browser.started)
+		assertEquals(UiKind.BROWSER, manager.kind)
+	}
+
+	@Test
+	fun windowFactoryErrorStillFallsBackToBrowser() {
+		val browser = FakeUi()
+		val manager = UiManager(
+			AppProperties(ui = UiMode.WINDOW),
+			{ browser },
+			{ throw NoClassDefFoundError("javafx/stage/Stage") },
+			{ true },
+		)
+
+		manager.start(url)
+
+		assertEquals(listOf(url), browser.started)
+		assertEquals(UiKind.BROWSER, manager.kind)
+	}
+
+	@Test
+	fun virtualMachineErrorIsNotSwallowed() {
+		val browser = FakeUi()
+		val manager = manager(UiMode.WINDOW, browser, FakeUi(startFailure = OutOfMemoryError("test")))
+
+		assertFailsWith<OutOfMemoryError> { manager.start(url) }
+		assertTrue(browser.started.isEmpty())
 	}
 
 	@Test

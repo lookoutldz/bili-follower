@@ -42,25 +42,54 @@ class JavaFxWindow(
 	/** Whether the quit confirmation is open; touched only on the FX thread. */
 	private var confirmingClose = false
 
-	/** Starts JavaFX (once per process) and waits until the window is on screen. */
+	/**
+	 * Whether the JavaFX toolkit is up, i.e. the startup action ran on the FX thread. Until then there is no FX thread
+	 * to shut down, and [Platform.exit] would wait for one forever.
+	 */
+	@Volatile
+	private var toolkitStarted = false
+
+	/**
+	 * Starts JavaFX (once per process) and waits until the window is on screen, at most [START_TIMEOUT_SECONDS].
+	 *
+	 * JavaFX starts on its own thread, so a toolkit that hangs while initialising only costs the timeout.
+	 */
 	override fun start(url: String) {
 		val policy = LocalPagePolicy(URI(url).port)
-		val shown = CompletableFuture<Unit>()
-		try {
-			Platform.startup {
-				try {
-					stage = createStage(url, policy)
-					shown.complete(Unit)
-				} catch (e: Throwable) {
-					shown.completeExceptionally(e)
-				}
+		// Completed by the FX thread once the window is up, or by the timeout. Whichever comes first wins, which makes
+		// it the cancelled flag too: a window created after the timeout closes itself instead of showing up next to
+		// the browser the caller falls back to.
+		val shown = CompletableFuture<Unit>().orTimeout(START_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+		Thread.ofPlatform().daemon().name("javafx-startup").start {
+			try {
+				Platform.startup { openWindow(url, policy, shown) }
+			} catch (e: Throwable) {
+				// Missing native libraries surface as errors; report them like any other start failure.
+				shown.completeExceptionally(IllegalStateException("JavaFX could not start", e))
 			}
-		} catch (e: LinkageError) {
-			// Missing native libraries surface as errors; report them like any other start failure.
-			throw IllegalStateException("JavaFX could not start", e)
 		}
+		try {
+			shown.get()
+		} catch (e: ExecutionException) {
+			throw e.cause ?: e
+		}
+	}
+
+	/** Runs on the FX thread as the toolkit's startup action. */
+	private fun openWindow(url: String, policy: LocalPagePolicy, shown: CompletableFuture<Unit>) {
+		toolkitStarted = true
 		Platform.setImplicitExit(false)
-		shown.get(START_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+		if (shown.isDone) {
+			// The caller has already given up on the window; nothing else will shut JavaFX down.
+			Platform.exit()
+			return
+		}
+		try {
+			val created = createStage(url, policy)
+			if (shown.complete(Unit)) stage = created else created.close()
+		} catch (e: Throwable) {
+			shown.completeExceptionally(e)
+		}
 	}
 
 	override fun show() {
@@ -84,7 +113,15 @@ class JavaFxWindow(
 		}.showSaveDialog(stage)?.toPath()
 	}
 
-	override fun close() = Platform.exit()
+	/**
+	 * Shuts JavaFX down without waiting for it: [Platform.exit] blocks until the FX thread has run its exit task, and
+	 * a toolkit that is stuck would hold up the caller (the app's shutdown) forever. Does nothing when JavaFX never
+	 * started.
+	 */
+	override fun close() {
+		if (!toolkitStarted) return
+		Thread.ofPlatform().daemon().name("javafx-exit").start { Platform.exit() }
+	}
 
 	private fun createStage(url: String, policy: LocalPagePolicy): Stage {
 		val view = WebView()
