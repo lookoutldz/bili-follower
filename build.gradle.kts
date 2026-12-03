@@ -23,6 +23,32 @@ repositories {
 	mavenCentral()
 }
 
+val osName = System.getProperty("os.name").lowercase()
+val isMac = osName.contains("mac")
+val isWindows = osName.contains("windows")
+val platform = when {
+	isMac -> "macos"
+	isWindows -> "windows"
+	else -> "linux"
+}
+val arch = when (val a = System.getProperty("os.arch").lowercase()) {
+	"aarch64", "arm64" -> "arm64"
+	"amd64", "x86_64" -> "x64"
+	else -> a
+}
+
+// OpenJFX for the app window: compile-only, so the boot jar, bootRun and tests run without it. Native packages link
+// the current platform's jars into their runtime (see jlinkRuntime).
+val javafxClassifier = when {
+	isMac && arch == "arm64" -> "mac-aarch64"
+	isMac -> "mac"
+	isWindows -> "win"
+	arch == "arm64" -> "linux-aarch64"
+	else -> "linux"
+}
+val javafx = configurations.create("javafx") { isTransitive = false }
+configurations.compileOnly { extendsFrom(javafx) }
+
 dependencies {
 	implementation(libs.spring.boot.starter.data.jpa)
 	implementation(libs.spring.boot.starter.flyway)
@@ -38,6 +64,10 @@ dependencies {
 	testImplementation(libs.spring.boot.starter.webmvc.test)
 	testImplementation(libs.kotlin.test.junit5)
 	testRuntimeOnly(libs.junit.platform.launcher)
+	listOf(
+		libs.javafx.base, libs.javafx.graphics, libs.javafx.controls, libs.javafx.media, libs.javafx.web,
+		libs.jdk.jsobject,
+	).forEach { javafx(variantOf(it) { classifier(javafxClassifier) }) }
 }
 
 kotlin {
@@ -125,6 +155,10 @@ abstract class JlinkRuntime : JdkToolTask() {
 	@get:Classpath abstract val libraries: ConfigurableFileCollection
 	@get:Classpath abstract val classes: ConfigurableFileCollection
 	@get:Input abstract val extraModules: ListProperty<String>
+	/** Modular jars to link besides the JDK's own modules. */
+	@get:Classpath abstract val modulePath: ConfigurableFileCollection
+	/** Modules the linked runtime must contain; checked against its `release` file. */
+	@get:Input abstract val requiredModules: ListProperty<String>
 	@get:OutputDirectory abstract val outputDirectory: DirectoryProperty
 
 	@TaskAction
@@ -148,10 +182,16 @@ abstract class JlinkRuntime : JdkToolTask() {
 		fs.delete { delete(outputDirectory) }
 		exec.exec {
 			executable(jdkTool("jlink"))
+			if (!modulePath.isEmpty) args("--module-path", modulePath.asPath)
 			args("--add-modules", modules.joinToString(","), "--include-locales=en,zh")
 			args("--strip-debug", "--no-man-pages", "--no-header-files")
 			args("--output", outputDirectory.get().asFile)
 		}
+		val release = outputDirectory.file("release").get().asFile
+		val linked = release.readLines().firstOrNull { it.startsWith("MODULES=") }
+			?.substringAfter('=')?.trim('"')?.split(' ')?.toSet().orEmpty()
+		val missing = requiredModules.get().filterNot { it in linked }
+		check(missing.isEmpty()) { "The linked runtime lacks modules $missing (see $release)" }
 	}
 }
 
@@ -177,19 +217,6 @@ abstract class JPackage : JdkToolTask() {
 	}
 }
 
-val osName = System.getProperty("os.name").lowercase()
-val isMac = osName.contains("mac")
-val isWindows = osName.contains("windows")
-val platform = when {
-	isMac -> "macos"
-	isWindows -> "windows"
-	else -> "linux"
-}
-val arch = when (val a = System.getProperty("os.arch").lowercase()) {
-	"aarch64", "arm64" -> "arm64"
-	"amd64", "x86_64" -> "x64"
-	else -> a
-}
 val appName = "BiliFollower"
 val packageVersion = providers.gradleProperty("appVersion").orElse(version.toString())
 val packagingLauncher = javaToolchains.launcherFor(java.toolchain)
@@ -202,8 +229,10 @@ val jlinkRuntime = tasks.register<JlinkRuntime>("jlinkRuntime") {
 	expectedJdkVersion = providers.gradleProperty("packagingJdkVersion")
 	libraries.from(configurations.runtimeClasspath)
 	classes.from(sourceSets.main.map { it.output.classesDirs })
-	// Not found by jdeps but needed at runtime: extra charsets and Chinese locale data.
-	extraModules = listOf("jdk.charsets", "jdk.localedata", "jdk.zipfs")
+	// Not found by jdeps but needed at runtime: extra charsets, Chinese locale data, and the app window.
+	extraModules = listOf("jdk.charsets", "jdk.localedata", "jdk.zipfs", "javafx.web")
+	modulePath.from(javafx)
+	requiredModules = listOf("javafx.web", "javafx.controls")
 	outputDirectory = jpackageDir.map { it.dir("runtime") }
 }
 
@@ -227,7 +256,7 @@ val jpackageImage = tasks.register<JPackage>("jpackageImage") {
 		"--input", jpackageDir.get().dir("input").asFile.path,
 		"--main-jar", "bili-follower.jar",
 		"--runtime-image", jpackageDir.get().dir("runtime").asFile.path,
-		"--java-options", "--enable-native-access=ALL-UNNAMED",
+		"--java-options", "--enable-native-access=ALL-UNNAMED,javafx.graphics,javafx.media,javafx.web",
 	)
 	if (isMac) arguments.addAll("--mac-package-identifier", "io.github.lookoutldz.bilifollower")
 }
@@ -254,6 +283,8 @@ val jpackageInstaller = tasks.register<JPackage>("jpackageInstaller") {
 			"--type", "deb",
 			"--linux-package-name", "bili-follower",
 			"--linux-shortcut", "--linux-app-category", "net",
+			// What the JavaFX WebView window needs from the system.
+			"--linux-package-deps", "libgtk-3-0, libxtst6, libxxf86vm1, libgl1, libxslt1.1",
 		)
 	}
 }

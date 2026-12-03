@@ -18,8 +18,8 @@ class UiManagerTest {
 
 	private val url = "http://localhost:9123/"
 
-	/** A [Ui] that records what it was asked to do; [failOnStart] makes `start` throw. */
-	private class FakeUi(private val failOnStart: Boolean = false) : Ui {
+	/** A [Ui] that records what it was asked to do; [failOnStart] and [failOnClose] make those calls throw. */
+	private class FakeUi(private val failOnStart: Boolean = false, private val failOnClose: Boolean = false) : Ui {
 		val started = mutableListOf<String>()
 		var shown = 0
 		var closed = 0
@@ -35,6 +35,7 @@ class UiManagerTest {
 
 		override fun close() {
 			closed++
+			if (failOnClose) error("cannot close")
 		}
 	}
 
@@ -80,6 +81,20 @@ class UiManagerTest {
 
 		manager.onReady(event(9123))
 
+		assertEquals(listOf(url), browser.started)
+		assertEquals(UiKind.BROWSER, manager.kind)
+		assertEquals(1, window.closed)
+	}
+
+	@Test
+	fun windowThatFailsToCloseStillFallsBackToBrowser() {
+		val browser = FakeUi()
+		val window = FakeUi(failOnStart = true, failOnClose = true)
+		val manager = manager(UiMode.WINDOW, browser, window)
+
+		manager.start(url)
+
+		assertEquals(1, window.closed)
 		assertEquals(listOf(url), browser.started)
 		assertEquals(UiKind.BROWSER, manager.kind)
 	}

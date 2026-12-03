@@ -1,6 +1,7 @@
 package io.github.lookoutldz.bilifollower.component.ui
 
 import io.github.lookoutldz.bilifollower.component.UrlLauncher
+import io.github.lookoutldz.bilifollower.component.ui.javafx.JavaFxWindow
 import io.github.lookoutldz.bilifollower.config.AppProperties
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import org.slf4j.LoggerFactory
@@ -25,17 +26,21 @@ class UiManager internal constructor(
 ) : DisposableBean {
 
 	@Autowired
-	constructor(properties: AppProperties, launcher: UrlLauncher) : this(
+	constructor(properties: AppProperties, launcher: UrlLauncher, closeGuard: CloseGuard) : this(
 		properties,
 		browser = { BrowserUi(launcher) },
-		window = { error("JavaFX window is not available") },
+		// JavaFxWindow (and with it JavaFX) is only loaded when this runs, i.e. when JavaFX is available.
+		window = { JavaFxWindow(properties.dataDir, launcher, closeGuard) },
 		javafxAvailable = { ModuleLayer.boot().findModule("javafx.web").isPresent },
 	)
 
 	private val log = LoggerFactory.getLogger(javaClass)
+
+	@Volatile
 	private var ui: Ui = NoUi
 
 	/** The interface in effect; the same as the setting unless the window fell back to the browser. */
+	@Volatile
 	final var kind: UiKind = UiKind.NONE
 		private set
 
@@ -49,12 +54,7 @@ class UiManager internal constructor(
 		when (resolveUiKind(properties.ui, javafxAvailable())) {
 			UiKind.NONE -> use(UiKind.NONE, NoUi)
 			UiKind.BROWSER -> startBrowser(url)
-			UiKind.WINDOW -> try {
-				window().also { it.start(url) }.let { use(UiKind.WINDOW, it) }
-			} catch (e: Exception) {
-				log.warn("Could not open the app window, falling back to the browser", e)
-				startBrowser(url)
-			}
+			UiKind.WINDOW -> startWindow(url)
 		}
 	}
 
@@ -69,12 +69,31 @@ class UiManager internal constructor(
 
 	override fun destroy() = ui.close()
 
+	private fun startWindow(url: String) {
+		var created: Ui? = null
+		try {
+			created = window()
+			created.start(url)
+			use(UiKind.WINDOW, created)
+		} catch (e: Exception) {
+			log.warn("Could not open the app window, falling back to the browser", e)
+			// A half-started window may still hold the JavaFX platform.
+			try {
+				created?.close()
+			} catch (closeFailure: Exception) {
+				log.warn("Could not close the app window that failed to start", closeFailure)
+			}
+			startBrowser(url)
+		}
+	}
+
 	private fun startBrowser(url: String) {
 		use(UiKind.BROWSER, browser().also { it.start(url) })
 	}
 
 	private fun use(kind: UiKind, ui: Ui) {
-		this.kind = kind
+		// The interface first, so a thread that sees the new kind also sees its interface.
 		this.ui = ui
+		this.kind = kind
 	}
 }
