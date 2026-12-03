@@ -34,7 +34,7 @@ wait_for() {
 }
 
 start() {
-	"$launcher" --server.port="$1" --bili-follower.open-browser=false --bili-follower.data-dir="$app_data_dir" \
+	"$launcher" --server.port="$1" --bili-follower.ui=none --bili-follower.data-dir="$app_data_dir" \
 		>/dev/null 2>&1 &
 	echo $!
 }
