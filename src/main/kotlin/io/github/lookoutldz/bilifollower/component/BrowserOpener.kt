@@ -2,33 +2,39 @@ package io.github.lookoutldz.bilifollower.component
 
 import io.github.lookoutldz.bilifollower.config.AppProperties
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.boot.web.server.context.WebServerApplicationContext
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
-import java.awt.Desktop
-import java.awt.GraphicsEnvironment
-import java.net.URI
 
 /** Opens a URL in the default browser. Throws on failure. */
 fun interface UrlLauncher {
 	fun open(url: String)
 }
 
+/**
+ * Uses the platform's own opener: `open` on macOS, `rundll32` on Windows, `xdg-open` elsewhere. AWT's `Desktop` is
+ * not an option because Spring Boot runs headless.
+ */
 @Component
-class SystemUrlLauncher : UrlLauncher {
+class SystemUrlLauncher internal constructor(
+	private val osName: String,
+	private val processes: ProcessLauncher,
+) : UrlLauncher {
+
+	@Autowired
+	constructor() : this(System.getProperty("os.name").orEmpty(), ProcessLauncher.SYSTEM)
+
 	override fun open(url: String) {
-		if (System.getProperty("os.name").orEmpty().lowercase().contains("mac")) {
-			val process = ProcessBuilder("open", url).redirectErrorStream(true).start()
-			val code = process.waitFor()
-			check(code == 0) { "open exited with $code" }
-		} else if (!GraphicsEnvironment.isHeadless() && Desktop.isDesktopSupported() &&
-			Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
-		) {
-			Desktop.getDesktop().browse(URI(url))
-		} else {
-			error("no way to open a browser on this platform")
+		val os = osName.lowercase()
+		val command = when {
+			os.contains("mac") -> listOf("open", url)
+			os.contains("windows") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
+			else -> listOf("xdg-open", url)
 		}
+		val code = processes.start(command).waitFor()
+		check(code == 0) { "${command.first()} exited with $code" }
 	}
 }
 
@@ -39,9 +45,13 @@ class BrowserOpener(private val properties: AppProperties, private val launcher:
 
 	@EventListener
 	fun onReady(event: ApplicationReadyEvent) {
-		if (!properties.openBrowser) return
 		val port = (event.applicationContext as? WebServerApplicationContext)?.webServer?.port ?: return
-		val url = "http://localhost:$port/"
+		open("http://localhost:$port/")
+	}
+
+	/** Opens [url] unless `bili-follower.open-browser` is off; a failure is logged, never thrown. */
+	fun open(url: String) {
+		if (!properties.openBrowser) return
 		try {
 			launcher.open(url)
 		} catch (e: Exception) {

@@ -16,6 +16,7 @@ Design: `docs/superpowers/specs/2026-11-30-bili-follower-design.md`
 ## Commands
 
 - Build the single jar (includes frontend): `./gradlew bootJar` → `build/libs/bili-follower.jar`
+- Native packages for the current OS (needs the exact JDK in `gradle.properties` `packagingJdkVersion`): `./gradlew packageDist -PappVersion=1.0.0` → `build/dist/`; check one with `scripts/smoke-test.sh <launcher>`. CI release: `.github/workflows/release.yml` (tag `v*` → draft GitHub Release)
 - Backend tests: `./gradlew test -PskipFrontend`
 - Frontend tests: `cd frontend && pnpm test`
 - Dev mode: `./gradlew bootRun --args='--spring.profiles.active=dev'` and `cd frontend && pnpm dev`

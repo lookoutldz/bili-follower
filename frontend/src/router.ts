@@ -6,6 +6,7 @@ import OrganizePage from '@/pages/OrganizePage.vue'
 import PendingPage from '@/pages/PendingPage.vue'
 import TasksPage from '@/pages/TasksPage.vue'
 import SettingsPage from '@/pages/SettingsPage.vue'
+import StoppedPage from '@/pages/StoppedPage.vue'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -21,6 +22,7 @@ const router = createRouter({
       ],
     },
     { path: '/login', name: 'login', component: LoginPage },
+    { path: '/stopped', name: 'stopped', component: StoppedPage },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
