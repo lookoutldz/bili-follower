@@ -97,7 +97,7 @@
 ### 5.5 文件导出与导入
 
 - 导出（`SettingsPage.vue` 用 blob + `<a download>`）在 WebView 里不起作用，而且 `blob:` 导航会被 5.3 的规则拦截；把 `/api/export` 交给系统浏览器也不行（缺 `X-Bili-Follower` 头会被拒）。
-- 窗口模式下改为弹出系统「另存为」对话框：前端在窗口模式下调用一个新的本地接口（如 `POST /api/app:export-to-file`，同样受 `LocalAccessFilter` 保护），由后端在 JavaFX 线程上弹出保存对话框（默认文件名 `bili-follower.json`）并写入导出内容；用户取消则什么也不做。浏览器模式保持现在的下载方式。不在页面里注入 JS→Java 桥。（实现者决定）
+- 窗口模式下改为弹出系统「另存为」对话框：前端在窗口模式下调用一个新的本地接口（如 `POST /api/export:save`，同样受 `LocalAccessFilter` 保护），由后端在 JavaFX 线程上弹出保存对话框（默认文件名 `bili-follower-yyyyMMdd-HHmm.json`（与现有导出一致））并写入导出内容；用户取消则什么也不做。浏览器模式保持现在的下载方式。不在页面里注入 JS→Java 桥。（实现者决定）
 - 前端需要知道自己是否在窗口里：由后端告知（例如在现有的某个启动时请求的应用信息里加一个字段，或新增接口），不靠 User-Agent 猜。
 - 导入（`ImportDialog.vue` 的 `<input type="file">`）：实现时先验证 WebView 能否正常弹出文件选择框并读取文件；不能的话，用与导出相同的方式由后端弹出「打开」对话框。
 
