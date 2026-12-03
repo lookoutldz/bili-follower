@@ -1,4 +1,5 @@
 import com.github.gradle.node.pnpm.task.PnpmTask
+import java.io.ByteArrayOutputStream
 
 plugins {
 	alias(libs.plugins.kotlin.jvm)
@@ -97,4 +98,189 @@ tasks.processResources {
 
 tasks.bootJar {
 	archiveFileName = "bili-follower.jar"
+}
+
+// ---- Native packages ----
+// Links a trimmed Java runtime from the toolchain JDK, then wraps it with the boot jar into an app image and an
+// installer for the current OS (jpackage cannot build for other systems). The JDK must be exactly
+// `packagingJdkVersion`, so every package bundles the same runtime. Pass -PappVersion=1.2.3 to set the version.
+
+/** A task that runs tools from the toolchain JDK's `bin` directory. */
+abstract class JdkToolTask : DefaultTask() {
+	@get:Inject abstract val exec: ExecOperations
+	@get:Inject abstract val fs: FileSystemOperations
+
+	@get:Nested abstract val javaLauncher: Property<JavaLauncher>
+
+	protected fun jdkTool(name: String): File {
+		val windows = System.getProperty("os.name").lowercase().contains("windows")
+		val bin = javaLauncher.get().metadata.installationPath.dir("bin")
+		return bin.file(if (windows) "$name.exe" else name).asFile
+	}
+}
+
+abstract class JlinkRuntime : JdkToolTask() {
+	@get:Input abstract val expectedJdkVersion: Property<String>
+	@get:Classpath abstract val libraries: ConfigurableFileCollection
+	@get:Classpath abstract val classes: ConfigurableFileCollection
+	@get:Input abstract val extraModules: ListProperty<String>
+	@get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+	@TaskAction
+	fun link() {
+		val jdk = javaLauncher.get().metadata
+		val actual = jdk.javaRuntimeVersion.substringBefore('-')
+		check(actual == expectedJdkVersion.get()) {
+			"Packaging needs JDK ${expectedJdkVersion.get()} (packagingJdkVersion), but the toolchain is $actual at " +
+				"${jdk.installationPath}"
+		}
+		val deps = ByteArrayOutputStream()
+		exec.exec {
+			executable(jdkTool("jdeps"))
+			args("--ignore-missing-deps", "--multi-release", jdk.languageVersion.asInt(), "--print-module-deps")
+			args("--class-path", libraries.asPath)
+			args(classes.files.filter { it.exists() })
+			standardOutput = deps
+		}
+		val modules = (deps.toString().trim().split(',') + extraModules.get()).filter { it.isNotBlank() }.toSortedSet()
+		logger.lifecycle("Linking runtime with modules: {}", modules.joinToString(","))
+		fs.delete { delete(outputDirectory) }
+		exec.exec {
+			executable(jdkTool("jlink"))
+			args("--add-modules", modules.joinToString(","), "--include-locales=en,zh")
+			args("--strip-debug", "--no-man-pages", "--no-header-files")
+			args("--output", outputDirectory.get().asFile)
+		}
+	}
+}
+
+abstract class JPackage : JdkToolTask() {
+	@get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+	@get:Input abstract val appVersion: Property<String>
+	@get:Input abstract val arguments: ListProperty<String>
+	@get:OutputDirectory abstract val destination: DirectoryProperty
+
+	@TaskAction
+	fun pack() {
+		val version = appVersion.get()
+		// macOS wants 1–3 numbers with a non-zero first one; MSI caps the first at 255.
+		check(Regex("""[1-9]\d{0,2}(\.\d+){0,2}""").matches(version)) {
+			"App version '$version' must be 1 to 3 dot-separated numbers starting with 1–255, e.g. 1.0.0 (-PappVersion)"
+		}
+		fs.delete { delete(destination) }
+		exec.exec {
+			executable(jdkTool("jpackage"))
+			args(arguments.get())
+			args("--app-version", version, "--dest", destination.get().asFile)
+		}
+	}
+}
+
+val osName = System.getProperty("os.name").lowercase()
+val isMac = osName.contains("mac")
+val isWindows = osName.contains("windows")
+val platform = when {
+	isMac -> "macos"
+	isWindows -> "windows"
+	else -> "linux"
+}
+val arch = when (val a = System.getProperty("os.arch").lowercase()) {
+	"aarch64", "arm64" -> "arm64"
+	"amd64", "x86_64" -> "x64"
+	else -> a
+}
+val appName = "BiliFollower"
+val packageVersion = providers.gradleProperty("appVersion").orElse(version.toString().removeSuffix("-SNAPSHOT"))
+val packagingLauncher = javaToolchains.launcherFor(java.toolchain)
+val jpackageDir = layout.buildDirectory.dir("jpackage")
+
+val jlinkRuntime = tasks.register<JlinkRuntime>("jlinkRuntime") {
+	group = "distribution"
+	description = "Links a trimmed Java runtime with the modules the app needs."
+	javaLauncher = packagingLauncher
+	expectedJdkVersion = providers.gradleProperty("packagingJdkVersion")
+	libraries.from(configurations.runtimeClasspath)
+	classes.from(sourceSets.main.map { it.output.classesDirs })
+	// Not found by jdeps but needed at runtime: extra charsets and Chinese locale data.
+	extraModules = listOf("jdk.charsets", "jdk.localedata", "jdk.zipfs")
+	outputDirectory = jpackageDir.map { it.dir("runtime") }
+}
+
+val jpackageInput = tasks.register<Sync>("jpackageInput") {
+	from(tasks.bootJar)
+	into(jpackageDir.map { it.dir("input") })
+}
+
+val jpackageImage = tasks.register<JPackage>("jpackageImage") {
+	group = "distribution"
+	description = "Builds the app image (folder with launcher and runtime) for the current OS."
+	javaLauncher = packagingLauncher
+	sources.from(jpackageInput, jlinkRuntime)
+	appVersion = packageVersion
+	destination = jpackageDir.map { it.dir("image") }
+	arguments.addAll(
+		"--type", "app-image",
+		"--name", appName,
+		"--vendor", "lookoutldz",
+		"--description", "Organize your Bilibili followings locally",
+		"--input", jpackageDir.get().dir("input").asFile.path,
+		"--main-jar", "bili-follower.jar",
+		"--runtime-image", jpackageDir.get().dir("runtime").asFile.path,
+		"--java-options", "--enable-native-access=ALL-UNNAMED",
+	)
+	if (isMac) arguments.addAll("--mac-package-identifier", "io.github.lookoutldz.bilifollower")
+}
+
+val imageDir = jpackageDir.map { it.dir("image/" + if (isMac) "$appName.app" else appName) }
+
+val jpackageInstaller = tasks.register<JPackage>("jpackageInstaller") {
+	group = "distribution"
+	description = "Builds the installer for the current OS: dmg (macOS), msi (Windows) or deb (Linux)."
+	javaLauncher = packagingLauncher
+	sources.from(jpackageImage)
+	appVersion = packageVersion
+	destination = jpackageDir.map { it.dir("installer") }
+	arguments.addAll("--name", appName, "--app-image", imageDir.get().asFile.path)
+	when {
+		isMac -> arguments.addAll("--type", "dmg")
+		isWindows -> arguments.addAll(
+			"--type", "msi",
+			"--win-per-user-install", "--win-menu", "--win-shortcut",
+			// Fixed for every release, so a new msi replaces the installed version.
+			"--win-upgrade-uuid", "6c0b1f4e-3d1a-4c55-9a8e-5a1d8f0b6e21",
+		)
+		else -> arguments.addAll(
+			"--type", "deb",
+			"--linux-package-name", "bili-follower",
+			"--linux-shortcut", "--linux-app-category", "net",
+		)
+	}
+}
+
+val distDir = layout.buildDirectory.dir("dist")
+val distBaseName = packageVersion.map { "$appName-$it-$platform-$arch" }
+
+val portableArchive = if (isWindows) {
+	tasks.register<Zip>("portableArchive") {
+		from(jpackageImage.map { it.destination })
+		archiveFileName = distBaseName.map { "$it.zip" }
+		destinationDirectory = distDir
+	}
+} else {
+	tasks.register<Tar>("portableArchive") {
+		from(jpackageImage.map { it.destination })
+		compression = Compression.GZIP
+		archiveFileName = distBaseName.map { "$it.tar.gz" }
+		destinationDirectory = distDir
+	}
+}
+
+tasks.register<Copy>("packageDist") {
+	group = "distribution"
+	description = "Collects the installer and (except on macOS) a portable archive into build/dist."
+	from(jpackageInstaller.map { it.destination }) {
+		rename { file -> distBaseName.get() + "." + file.substringAfterLast('.') }
+	}
+	if (!isMac) dependsOn(portableArchive)
+	into(distDir)
 }
