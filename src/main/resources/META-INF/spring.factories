@@ -1,2 +1,4 @@
 org.springframework.boot.EnvironmentPostProcessor=\
 io.github.lookoutldz.bilifollower.config.LogFileEnvironmentPostProcessor
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+io.github.lookoutldz.bilifollower.config.AnotherInstanceFailureAnalyzer
