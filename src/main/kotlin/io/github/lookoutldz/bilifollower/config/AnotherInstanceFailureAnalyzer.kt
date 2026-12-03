@@ -11,7 +11,7 @@ class AnotherInstanceFailureAnalyzer : AbstractFailureAnalyzer<AnotherInstanceRu
 		FailureAnalysis(
 			"Another bili-follower instance is already using ${cause.dataDir}" +
 				(cause.url?.let { "; its page is $it" } ?: "."),
-			"Use the running instance, or quit it first (设置 → 退出程序). To run a separate copy, start it with " +
+			"The running instance was asked to bring itself to the front. Use it, or quit it first (设置 → 退出程序). To run a separate copy, start it with " +
 				"another --bili-follower.data-dir and --server.port.",
 			cause,
 		)
