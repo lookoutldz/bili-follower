@@ -57,12 +57,12 @@ java -jar build/libs/bili-follower.jar
 安装包用 `jlink` 裁剪出运行时，再用 `jpackage` 打包，只能打当前系统的包。打包用的 JDK 必须正好是 `gradle.properties` 里 `packagingJdkVersion` 指定的版本，否则构建会失败：
 
 ```bash
-./gradlew packageDist -PappVersion=1.0.0
+./gradlew packageDist
 ```
 
-产物在 `build/dist/`：macOS 是 `.dmg`，Windows 是 `.msi` 加免安装的 `.zip`（打 `.msi` 需要安装 WiX 5），Linux 是 `.deb` 加免安装的 `.tar.gz`（打 `.deb` 需要 `fakeroot`）。版本号是 1～3 段数字，第一段为 1～255（macOS 不接受 0 开头）。`scripts/smoke-test.sh <启动器路径>` 可以检查打出来的程序能否正常启动、单实例和退出。
+产物在 `build/dist/`：macOS 是 `.dmg`，Windows 是 `.msi` 加免安装的 `.zip`（打 `.msi` 需要安装 WiX 5），Linux 是 `.deb` 加免安装的 `.tar.gz`（打 `.deb` 需要 `fakeroot`）。安装包的版本号取 `build.gradle.kts` 里的项目版本，也可以用 `-PappVersion=1.2.3` 临时指定；版本号是 1～3 段数字，第一段为 1～255（macOS 不接受 0 开头）。`scripts/smoke-test.sh <启动器路径>` 可以检查打出来的程序能否正常启动、单实例和退出。
 
-发布由 GitHub Actions（`.github/workflows/release.yml`）完成：推送 `v1.2.3` 形式的标签后，会在 macOS（Apple 芯片）、Windows、Linux 上分别测试、打包、跑冒烟测试，然后创建一个草稿 Release，检查无误后在 GitHub 上手动发布。每个 Pull Request 和在 Actions 页面手动运行时也会跑同样的测试、打包和冒烟测试，但只把安装包作为 workflow 产物上传，不发布。
+发布由 GitHub Actions（`.github/workflows/release.yml`）完成：先把 `build.gradle.kts` 里的 `version` 改成要发布的版本，再推送对应的 `v1.2.3` 标签（标签和项目版本不一致时发布会失败），会在 macOS（Apple 芯片）、Windows、Linux 上分别测试、打包、跑冒烟测试，然后创建一个草稿 Release，检查无误后在 GitHub 上手动发布。每个 Pull Request 和在 Actions 页面手动运行时也会跑同样的测试、打包和冒烟测试，但只把安装包作为 workflow 产物上传，不发布。
 
 ## 开发模式
 
