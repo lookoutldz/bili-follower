@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DownloadIcon, MonitorIcon, MoonIcon, SunIcon, UploadIcon } from '@lucide/vue'
+import { DownloadIcon, MonitorIcon, MoonIcon, PowerIcon, SunIcon, UploadIcon } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -47,6 +47,15 @@ const logout = useMutation({
     await router.push('/login')
   },
   onError: (error) => toast.error(error.message),
+})
+
+const quit = useMutation({
+  mutationFn: () => api<void>('/api/app:quit', { method: 'POST' }),
+  onSuccess: async () => {
+    queryClient.clear()
+    await router.replace('/stopped')
+  },
+  onError: (error) => toast.error('退出失败', { description: error.message }),
 })
 
 // ---- 后台任务设置：每张卡片单独保存，只提交自己的字段 ----
@@ -266,6 +275,37 @@ const exporting = useMutation({
             {{ t.label }}
           </button>
         </div>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader>
+        <CardTitle>程序</CardTitle>
+        <CardDescription class="leading-5">
+          关闭 bili-follower 的后台服务。正在进行的任务会在下次打开应用后接着进行。
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <AlertDialog>
+          <AlertDialogTrigger as-child>
+            <Button variant="outline" :disabled="quit.isPending.value">
+              <PowerIcon />
+              {{ quit.isPending.value ? '正在退出…' : '退出程序' }}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>确定退出 bili-follower？</AlertDialogTitle>
+              <AlertDialogDescription>
+                退出后这个页面将无法使用，需要重新打开应用。登录状态和本地数据都会保留。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogAction @click="quit.mutate()">退出程序</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </CardContent>
     </Card>
 
