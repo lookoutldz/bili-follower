@@ -84,7 +84,8 @@ jobs:
           checksum=$(jq -r '.binaries[0].package.checksum' <<<"$asset")
           file="$RUNNER_TEMP/$(basename "$link")"
           curl -fsSL -o "$file" "$link"
-          if command -v sha256sum >/dev/null; then actual=$(sha256sum "$file"); else actual=$(shasum -a 256 "$file"); fi
+          # Hash from stdin: with a Windows path in the name, sha256sum prefixes its output with a backslash.
+          if command -v sha256sum >/dev/null; then actual=$(sha256sum < "$file"); else actual=$(shasum -a 256 < "$file"); fi
           [[ "${actual%% *}" == "$checksum" ]] || { echo "Checksum mismatch for $link"; exit 1; }
           echo "file=$file" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v6
