@@ -24,9 +24,9 @@ import java.io.File
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import javax.swing.JFileChooser
 import javax.swing.JFrame
@@ -63,32 +63,25 @@ class JcefWindow(
 	private var confirmingClose = false
 
 	/**
-	 * Starts Chromium and waits until the window is on screen, at most [START_TIMEOUT_SECONDS]. Chromium starts on its
-	 * own thread, so one that hangs while initialising only costs the timeout.
+	 * Starts Chromium and waits until the window is on screen, at most [START_TIMEOUT]. Chromium starts on its own
+	 * thread, so one that hangs while initialising only costs the timeout; one that comes up later, or whose window
+	 * cannot open, is shut down again instead of running next to the browser the caller falls back to.
 	 */
 	override fun start(url: String) {
 		val navigation = JcefNavigation(LocalPagePolicy(URI(url).port), ::openInBrowser)
-		// Completed once the window is up, or by the timeout; whichever comes first wins, so a window that is only
-		// ready after the timeout closes itself instead of showing up next to the browser the caller falls back to.
-		val shown = CompletableFuture<Unit>().orTimeout(START_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-		Thread.ofPlatform().daemon().name("jcef-startup").start {
-			try {
-				val started = startChromium()
+		startWithin(
+			timeout = START_TIMEOUT,
+			startEngine = ::startChromium,
+			onUiThread = { SwingUtilities.invokeAndWait(it) },
+			createWindow = { createFrame(it, url, navigation) },
+			showWindow = { started, created ->
+				// Set on the event thread before the window shows, so the app menu's Quit always finds it.
 				app = started
-				SwingUtilities.invokeAndWait {
-					val created = createFrame(started, url, navigation)
-					if (shown.complete(Unit)) frame = created else created.dispose()
-				}
-			} catch (e: Throwable) {
-				// Missing native libraries surface as errors; report them like any other start failure.
-				shown.completeExceptionally(IllegalStateException("Chromium (JCEF) could not start", e))
-			}
-		}
-		try {
-			shown.get()
-		} catch (e: ExecutionException) {
-			throw e.cause ?: e
-		}
+				frame = created
+				created.isVisible = true
+			},
+			discard = ::discard,
+		)
 	}
 
 	override fun show() {
@@ -167,6 +160,7 @@ class JcefWindow(
 		runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
 			.onFailure { log.debug("Keeping Swing's default look and feel", it) }
 		val client = app.createClient()
+		checkChromiumStarted(CefApp.getState())
 		client.addFocusHandler(FocusLoopGuard)
 		client.addRequestHandler(object : CefRequestHandlerAdapter() {
 			override fun onBeforeBrowse(
@@ -196,7 +190,19 @@ class JcefWindow(
 			minimumSize = Dimension(size.minWidth.toInt(), size.minHeight.toInt())
 			setSize(size.width.toInt(), size.height.toInt())
 			setLocationRelativeTo(null)
-			isVisible = true
+		}
+	}
+
+	/**
+	 * Shuts down a Chromium, and its window when there is one, that [start] no longer hands over: it came up after the
+	 * timeout or its window could not open. Runs on the startup thread.
+	 */
+	private fun discard(started: CefApp, window: JFrame?) {
+		try {
+			SwingUtilities.invokeAndWait { window?.dispose() }
+			started.dispose()
+		} catch (e: Exception) {
+			log.warn("Could not shut down a Chromium that started too late or without a window", e)
 		}
 	}
 
@@ -277,6 +283,6 @@ class JcefWindow(
 	private companion object {
 		const val ICON = "/desktop/icon.png"
 		const val SAVE_TITLE = "导出关注列表"
-		const val START_TIMEOUT_SECONDS = 30L
+		val START_TIMEOUT: Duration = Duration.ofSeconds(30)
 	}
 }
