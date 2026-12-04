@@ -134,7 +134,7 @@ jobs:
           ./gradlew packageDist "${args[@]}"
 
       - name: Smoke test
-        run: scripts/smoke-test.sh "${{ matrix.launcher }}"
+        run: scripts/check-jcef-bundle-test.sh && scripts/smoke-test.sh "${{ matrix.launcher }}"
 
       # Linux runners have no desktop session to open the window in.
       - name: Window test

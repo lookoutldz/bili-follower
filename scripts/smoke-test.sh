@@ -41,20 +41,8 @@ start() {
 	echo $!
 }
 
-# The bundle sits next to the app's jar: Contents/app/jcef (macOS), app/jcef (Windows), lib/app/jcef (Linux). Look
-# from the launcher's directory up to 4 levels above it; the nearest one counts.
-jcef_dir=""
-dir=$(dirname "$launcher")
-for _ in 1 2 3 4 5; do
-	lock=$(find "$dir" -maxdepth 3 -path '*/jcef/install.lock' -print -quit 2>/dev/null || true)
-	if [[ -n "$lock" ]]; then
-		jcef_dir=$(dirname "$lock")
-		break
-	fi
-	dir=$(dirname "$dir")
-done
-[[ -n "$jcef_dir" && -f "$jcef_dir/build_meta.json" ]] || fail "the package has no complete JCEF bundle"
-echo "OK jcef bundle"
+jcef_dir=$("$(dirname "$0")/check-jcef-bundle.sh" "$launcher") || fail "the package has no complete JCEF bundle"
+echo "OK jcef bundle in $jcef_dir"
 
 echo "Starting $launcher on port $port with data in $data_dir"
 app_pid=$(start "$port")
