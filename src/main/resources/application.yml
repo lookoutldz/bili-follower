@@ -21,7 +21,8 @@ logging:
       total-size-cap: 50MB
 server:
   address: 127.0.0.1
-  port: 8080
+  # No port here on purpose: without server.port the app serves on 8080 and moves to a free port when another
+  # program holds it; a port that is set is kept (see ServerPortChooser).
   tomcat:
     # Read the rest of an oversized upload instead of cutting the connection, so the browser sees the 400 response.
     max-swallow-size: -1

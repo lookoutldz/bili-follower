@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Smoke test for a packaged app: starts the launcher given as the only argument on a temporary data directory and
-# checks that it serves the page and the API (the window is switched off with --bili-follower.ui=none), that a second
+# Smoke test for a packaged app: checks that the package ships a complete JCEF (Chromium) bundle for the app window,
+# then starts the launcher given as the only argument on a temporary data directory and checks that it serves the
+# page and the API (the window is switched off with --bili-follower.ui=none), that a second
 # launch on the same data directory asks the running instance to show itself and then exits on its own, and that
 # "quit" stops it. Used by the release workflow on every OS; also runs locally, e.g.
 #   scripts/smoke-test.sh build/jpackage/image/BiliFollower.app/Contents/MacOS/BiliFollower
@@ -39,6 +40,9 @@ start() {
 		>/dev/null 2>&1 &
 	echo $!
 }
+
+jcef_dir=$("$(dirname "$0")/check-jcef-bundle.sh" "$launcher") || fail "the package has no complete JCEF bundle"
+echo "OK jcef bundle in $jcef_dir"
 
 echo "Starting $launcher on port $port with data in $data_dir"
 app_pid=$(start "$port")

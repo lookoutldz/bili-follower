@@ -1,7 +1,7 @@
 package io.github.lookoutldz.bilifollower.component.ui
 
 import io.github.lookoutldz.bilifollower.component.UrlLauncher
-import io.github.lookoutldz.bilifollower.component.ui.javafx.JavaFxWindow
+import io.github.lookoutldz.bilifollower.component.ui.jcef.JcefWindow
 import io.github.lookoutldz.bilifollower.config.AppProperties
 import io.github.lookoutldz.bilifollower.exception.BadRequestException
 import org.slf4j.LoggerFactory
@@ -22,16 +22,16 @@ class UiManager internal constructor(
 	private val properties: AppProperties,
 	private val browser: () -> Ui,
 	private val window: () -> Ui,
-	private val javafxAvailable: () -> Boolean,
+	private val windowAvailable: () -> Boolean,
 ) : DisposableBean {
 
 	@Autowired
 	constructor(properties: AppProperties, launcher: UrlLauncher, closeGuard: CloseGuard) : this(
 		properties,
 		browser = { BrowserUi(launcher) },
-		// JavaFxWindow (and with it JavaFX) is only loaded when this runs, i.e. when JavaFX is available.
-		window = { JavaFxWindow(properties.dataDir, launcher, closeGuard) },
-		javafxAvailable = { ModuleLayer.boot().findModule("javafx.web").isPresent },
+		// JcefWindow (and with it JCEF) is only loaded when this runs, i.e. when the JCEF bundle is complete.
+		window = { JcefWindow(requireNotNull(properties.jcefDir), properties.dataDir, launcher, closeGuard) },
+		windowAvailable = { JcefBundle.isComplete(properties.jcefDir) },
 	)
 
 	private val log = LoggerFactory.getLogger(javaClass)
@@ -51,11 +51,11 @@ class UiManager internal constructor(
 	}
 
 	fun start(url: String) {
-		val javafx = javafxAvailable()
-		if (properties.ui == UiMode.WINDOW && !javafx) {
-			log.warn("bili-follower.ui=window, but JavaFX is not in this runtime; opening the browser instead")
+		val available = windowAvailable()
+		if (properties.ui == UiMode.WINDOW && !available) {
+			log.warn("bili-follower.ui=window, but this runtime has no complete JCEF bundle; opening the browser instead")
 		}
-		when (resolveUiKind(properties.ui, javafx)) {
+		when (resolveUiKind(properties.ui, available)) {
 			UiKind.NONE -> use(UiKind.NONE, NoUi)
 			UiKind.BROWSER -> startBrowser(url)
 			UiKind.WINDOW -> startWindow(url)
@@ -79,8 +79,9 @@ class UiManager internal constructor(
 			created = window()
 			created.start(url)
 			use(UiKind.WINDOW, created)
+			log.info("App window opened")
 		} catch (e: Throwable) {
-			// Missing native libraries or JavaFX classes surface as errors; only a broken JVM is not worth a fallback.
+			// Missing native libraries or JCEF classes surface as errors; only a broken JVM is not worth a fallback.
 			if (e is VirtualMachineError) throw e
 			log.warn("Could not open the app window, falling back to the browser", e)
 			created?.let(::closeInBackground)
@@ -89,8 +90,8 @@ class UiManager internal constructor(
 	}
 
 	/**
-	 * Closes a window that failed to start without waiting for it: a half-started window may still hold the JavaFX
-	 * platform, and shutting that down can hang when the toolkit never came up.
+	 * Closes a window that failed to start without waiting for it: a half-started window may still hold Chromium, and
+	 * shutting that down can hang when it never came up.
 	 */
 	private fun closeInBackground(failed: Ui) {
 		Thread.ofPlatform().daemon().name("close-failed-window").start {

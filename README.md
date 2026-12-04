@@ -18,10 +18,10 @@
 
 安装包没有经过苹果公证和 Windows 代码签名，第一次打开时系统会拦一下：
 
-- **macOS**：提示「无法验证 BiliFollower 是否包含恶意软件」时点「完成」，然后到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。只需要一次。也可以在终端执行 `xattr -dr com.apple.quarantine /Applications/BiliFollower.app` 后再打开。
+- **macOS**：提示「无法验证 BiliFollower 是否包含恶意软件」时点「完成」，然后到「系统设置 → 隐私与安全性」，在下方点「仍要打开」。只需要一次。也可以在终端执行 `sudo xattr -dr com.apple.quarantine /Applications/BiliFollower.app` 后再打开（包里有只读文件，不加 `sudo` 会报权限错误）。
 - **Windows**：出现「Windows 已保护你的电脑」时点「更多信息」，再点「仍要运行」。
 
-打开后显示应用窗口；关闭窗口即退出程序，有任务在运行时会先确认。应用已经在运行时再次打开它，会切回已有窗口。首次启动会在 `~/.openjfx/cache` 生成 JavaFX 缓存。数据目录与下面自己构建时相同（`~/.bili-follower`），两种方式可以互相切换。
+打开后显示应用窗口；关闭窗口即退出程序，有任务在运行时会先确认。应用已经在运行时再次打开它，会切回已有窗口。安装包内含 Chromium 内核（JCEF），页面缓存放在数据目录的 `jcef/` 下。数据目录与下面自己构建时相同（`~/.bili-follower`），两种方式可以互相切换。
 
 ## 自己构建
 
@@ -46,10 +46,10 @@ java -jar build/libs/bili-follower.jar
 
 `build/libs/bili-follower.jar` 是构建产物，重新构建或 `./gradlew clean` 会覆盖或删除它；想长期保留某个版本，请把它复制到别处再运行。数据不在这里：以上命令都没有指定数据目录，会直接复用 `~/.bili-follower` 里已有的数据库和登录状态，重新构建或换一个 jar 都不会影响它（见下方「数据目录」）。
 
-启动后会自动用默认浏览器打开 `http://localhost:8080/`，扫码登录即可。按 `Ctrl+C` 或在「设置 → 程序」里点「退出程序」停止。同一个数据目录同时只能运行一个实例：再启动一次只会打开已在运行的页面，然后退出。
+启动后会自动用默认浏览器打开 `http://localhost:8080/`（8080 被其他程序占用时改用 8081–8099 中第一个空闲端口，日志里会写明），扫码登录即可。按 `Ctrl+C` 或在「设置 → 程序」里点「退出程序」停止。同一个数据目录同时只能运行一个实例：再启动一次只会打开已在运行的页面，然后退出。
 
-- 界面方式：`--bili-follower.ui=auto|window|browser|none`。`auto`（默认）有 JavaFX 时显示应用窗口，否则用默认浏览器打开；`window` 强制用窗口；`browser` 强制用浏览器；`none` 什么都不打开。`java -jar` 和开发模式不带 JavaFX，所以 `auto` 会用浏览器
-- 修改端口：`--server.port=8081`
+- 界面方式：`--bili-follower.ui=auto|window|browser|none`。`auto`（默认）在安装包自带窗口组件时显示应用窗口，否则用默认浏览器打开；`window` 强制用窗口；`browser` 强制用浏览器；`none` 什么都不打开。`java -jar` 和开发模式没有窗口组件，所以 `auto` 会用浏览器
+- 修改端口：`--server.port=8081`。指定的端口被占用时不会换端口，而是报错退出（安装包会弹窗说明）
 - 修改数据目录：`--bili-follower.data-dir=/path/to/dir`
 
 ### 打安装包
@@ -60,11 +60,11 @@ java -jar build/libs/bili-follower.jar
 ./gradlew packageDist
 ```
 
-产物在 `build/dist/`：macOS 是 `.dmg`，Windows 是 `.msi` 加免安装的 `.zip`（打 `.msi` 需要安装 WiX 5），Linux 是 `.deb` 加免安装的 `.tar.gz`（打 `.deb` 需要 `fakeroot`）。安装包内含 JavaFX（OpenJFX，从 Maven Central 获取），体积比不带窗口时大不少（macOS 的 dmg 约 150 MB）。安装包的版本号取 `build.gradle.kts` 里的项目版本，也可以用 `-PappVersion=1.2.3` 临时指定；版本号是 1～3 段数字，第一段为 1～255（macOS 不接受 0 开头）。`scripts/smoke-test.sh <启动器路径>` 可以检查打出来的程序能否正常启动、单实例和退出。
+产物在 `build/dist/`：macOS 是 `.dmg`，Windows 是 `.msi` 加免安装的 `.zip`（打 `.msi` 需要安装 WiX 5），Linux 是 `.deb` 加免安装的 `.tar.gz`（打 `.deb` 需要 `fakeroot`）。安装包内含 JCEF（Chromium 内核，从 Maven Central 获取），体积比不带窗口时大不少（macOS 的 dmg 约 260 MB）。安装包的版本号取 `build.gradle.kts` 里的项目版本，也可以用 `-PappVersion=1.2.3` 临时指定；版本号是 1～3 段数字，第一段为 1～255（macOS 不接受 0 开头）。`scripts/smoke-test.sh <启动器路径>` 可以检查打出来的程序是否带完整的 Chromium 内核、能否正常启动、单实例和退出；在 macOS 和 Windows 桌面上，`scripts/window-test.sh <启动器路径>` 还会检查应用窗口能打开，退出后 Chromium 子进程全部结束。
 
 各平台的应用图标（`.icns`、`.ico`、`.png`）提交在 `packaging/icons/`，由 `frontend/public/favicon.svg` 生成；换图标时改这个 SVG，再在 macOS 上运行 `packaging/icons/generate.sh`（需要 Google Chrome 渲染 SVG），然后提交生成的文件。
 
-发布由 GitHub Actions（`.github/workflows/release.yml`）完成：先把 `build.gradle.kts` 里的 `version` 改成要发布的版本，再推送对应的 `v1.2.3` 标签（标签和项目版本不一致时发布会失败），会在 macOS（Apple 芯片）、Windows、Linux 上分别测试、打包、跑冒烟测试，然后创建一个草稿 Release，检查无误后在 GitHub 上手动发布。每个 Pull Request 和在 Actions 页面手动运行时也会跑同样的测试、打包和冒烟测试，但只把安装包作为 workflow 产物上传，不发布。
+发布由 GitHub Actions（`.github/workflows/release.yml`）完成：先把 `build.gradle.kts` 里的 `version` 改成要发布的版本，再推送对应的 `v1.2.3` 标签（标签和项目版本不一致时发布会失败），会在 macOS（Apple 芯片）、Windows、Linux 上分别测试、打包、跑冒烟测试（macOS 和 Windows 上还跑窗口测试），然后创建一个草稿 Release，检查无误后在 GitHub 上手动发布。每个 Pull Request 和在 Actions 页面手动运行时也会跑同样的测试、打包和冒烟测试，但只把安装包作为 workflow 产物上传，不发布。
 
 ## 开发模式
 

@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.lookoutldz"
-version = "1.1.0"
+version = "1.2.0"
 
 java {
 	toolchain {
@@ -37,17 +37,17 @@ val arch = when (val a = System.getProperty("os.arch").lowercase()) {
 	else -> a
 }
 
-// OpenJFX for the app window: compile-only, so the boot jar, bootRun and tests run without it. Native packages link
-// the current platform's jars into their runtime (see jlinkRuntime).
-val javafxClassifier = when {
-	isMac && arch == "arm64" -> "mac-aarch64"
-	isMac -> "mac"
-	isWindows -> "win"
-	arch == "arm64" -> "linux-aarch64"
-	else -> "linux"
+// Chromium (JCEF) for the app window. Its Java classes are in the boot jar (small, platform-independent, loaded only
+// when a window opens); the ~150 MB native bundle for the current platform goes into native packages only (see
+// jcefBundle), so the boot jar stays the same on every OS and never downloads anything.
+val jcefPlatform = when {
+	isMac && arch == "arm64" -> "macosx-arm64"
+	isMac -> "macosx-amd64"
+	isWindows -> "windows-amd64"
+	arch == "arm64" -> "linux-arm64"
+	else -> "linux-amd64"
 }
-val javafx = configurations.create("javafx") { isTransitive = false }
-configurations.compileOnly { extendsFrom(javafx) }
+val jcefNatives = configurations.create("jcefNatives") { isTransitive = false }
 
 dependencies {
 	implementation(libs.spring.boot.starter.data.jpa)
@@ -64,10 +64,12 @@ dependencies {
 	testImplementation(libs.spring.boot.starter.webmvc.test)
 	testImplementation(libs.kotlin.test.junit5)
 	testRuntimeOnly(libs.junit.platform.launcher)
-	listOf(
-		libs.javafx.base, libs.javafx.graphics, libs.javafx.controls, libs.javafx.media, libs.javafx.web,
-		libs.jdk.jsobject,
-	).forEach { javafx(variantOf(it) { classifier(javafxClassifier) }) }
+	// JOGL is only for off-screen rendering, which the app does not use.
+	implementation(libs.jcefmaven) {
+		exclude(group = "me.friwi", module = "jogl-all")
+		exclude(group = "me.friwi", module = "gluegen-rt")
+	}
+	jcefNatives("me.friwi:jcef-natives-$jcefPlatform:${libs.versions.jcef.natives.get()}")
 }
 
 kotlin {
@@ -238,15 +240,56 @@ val jlinkRuntime = tasks.register<JlinkRuntime>("jlinkRuntime") {
 	expectedJdkVersion = providers.gradleProperty("packagingJdkVersion")
 	libraries.from(configurations.runtimeClasspath)
 	classes.from(sourceSets.main.map { it.output.classesDirs })
-	// Not found by jdeps but needed at runtime: extra charsets, Chinese locale data, and the app window.
-	extraModules = listOf("jdk.charsets", "jdk.localedata", "jdk.zipfs", "javafx.web")
-	modulePath.from(javafx)
-	requiredModules = listOf("javafx.web", "javafx.controls")
+	// Not found by jdeps but needed at runtime: extra charsets and Chinese locale data.
+	extraModules = listOf("jdk.charsets", "jdk.localedata", "jdk.zipfs")
+	// The app window (Swing + JCEF).
+	requiredModules = listOf("java.desktop")
 	outputDirectory = jpackageDir.map { it.dir("runtime") }
+}
+
+/** JVM options that let JCEF open its window; macOS also needs AWT internals opened (see jcefmaven's README). */
+val jcefJvmOptions = buildList {
+	add("-Djava.awt.headless=false")
+	if (isMac) listOf("sun.awt", "sun.lwawt", "sun.lwawt.macosx").forEach { add("--add-opens=java.desktop/$it=ALL-UNNAMED") }
+}
+
+// The current platform's Chromium bundle, unpacked from its natives jar and marked installed the way jcefmaven marks
+// it (install.lock), so the app only ever uses these files and never downloads them.
+val jcefBundleDir = layout.buildDirectory.dir("jcef/bundle")
+val jcefBundle = tasks.register<Sync>("jcefBundle") {
+	group = "distribution"
+	description = "Unpacks the current platform's JCEF (Chromium) bundle for native packages."
+	val natives = jcefNatives
+	from(provider {
+		val archive = zipTree(natives.singleFile).matching { include("*.tar.gz") }.singleFile
+		tarTree(resources.gzip(archive))
+	})
+	into(jcefBundleDir)
+	// The archive's entries are world-writable; keep only the executable bits.
+	eachFile {
+		val executable = permissions.user.execute
+		permissions { unix(if (executable) "rwxr-xr-x" else "rw-r--r--") }
+	}
+	dirPermissions { unix("rwxr-xr-x") }
+	doLast {
+		val dir = jcefBundleDir.get().asFile
+		check(dir.resolve("build_meta.json").isFile) { "The JCEF bundle in $dir has no build_meta.json" }
+		dir.resolve("install.lock").writeText("")
+	}
+}
+
+tasks.bootRun {
+	// -PjcefWindow: run with the app window, as the native packages do (e.g. --args='--bili-follower.ui=window').
+	if (providers.gradleProperty("jcefWindow").isPresent) {
+		dependsOn(jcefBundle)
+		jvmArgs(jcefJvmOptions)
+		systemProperty("bili-follower.jcef-dir", jcefBundleDir.get().asFile.path)
+	}
 }
 
 val jpackageInput = tasks.register<Sync>("jpackageInput") {
 	from(tasks.bootJar)
+	from(jcefBundle) { into("jcef") }
 	into(jpackageDir.map { it.dir("input") })
 }
 
@@ -266,8 +309,10 @@ val jpackageImage = tasks.register<JPackage>("jpackageImage") {
 		"--input", jpackageDir.get().dir("input").asFile.path,
 		"--main-jar", "bili-follower.jar",
 		"--runtime-image", jpackageDir.get().dir("runtime").asFile.path,
-		"--java-options", "--enable-native-access=ALL-UNNAMED,javafx.graphics,javafx.media,javafx.web",
+		"--java-options", "--enable-native-access=ALL-UNNAMED",
+		"--java-options", "-Dbili-follower.jcef-dir=\$APPDIR/jcef",
 	)
+	jcefJvmOptions.forEach { arguments.addAll("--java-options", it) }
 	if (isMac) arguments.addAll("--mac-package-identifier", "io.github.lookoutldz.bilifollower")
 }
 
@@ -293,8 +338,12 @@ val jpackageInstaller = tasks.register<JPackage>("jpackageInstaller") {
 			"--type", "deb",
 			"--linux-package-name", "bili-follower",
 			"--linux-shortcut", "--linux-app-category", "net",
-			// What the JavaFX WebView window needs from the system.
-			"--linux-package-deps", "libgtk-3-0, libxtst6, libxxf86vm1, libgl1, libxslt1.1",
+			// What the JCEF window needs from the system. "t64 | plain" keeps both Ubuntu 24.04 / Debian 13 and the
+			// releases before their 64-bit time_t rename installable.
+			"--linux-package-deps",
+			"libnss3, libnspr4, libatk1.0-0t64 | libatk1.0-0, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, " +
+				"libcups2t64 | libcups2, libdrm2, libgbm1, libxkbcommon0, libxcomposite1, libxdamage1, libxfixes3, " +
+				"libxrandr2, libpango-1.0-0, libcairo2, libasound2t64 | libasound2, libxtst6, libxi6, libxrender1",
 		)
 	}
 }

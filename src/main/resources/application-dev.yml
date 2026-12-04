@@ -2,3 +2,6 @@ bili-follower:
   dev-origins:
     - http://localhost:5173
   ui: none
+server:
+  # Fixed for the Vite dev server's /api proxy (frontend/vite.config.ts).
+  port: 8080

@@ -71,17 +71,17 @@ class UiManagerTest {
 		return ApplicationReadyEvent(SpringApplication(), emptyArray(), context, Duration.ZERO)
 	}
 
-	private fun manager(mode: UiMode, browser: FakeUi, window: FakeUi, javafx: Boolean = true) =
-		UiManager(AppProperties(ui = mode), { browser }, { window }, { javafx })
+	private fun manager(mode: UiMode, browser: FakeUi, window: FakeUi, windowAvailable: Boolean = true) =
+		UiManager(AppProperties(ui = mode), { browser }, { window }, { windowAvailable })
 
 	@Test
 	fun resolvesEveryMode() {
-		assertEquals(UiKind.WINDOW, resolveUiKind(UiMode.AUTO, javafxAvailable = true))
-		assertEquals(UiKind.BROWSER, resolveUiKind(UiMode.AUTO, javafxAvailable = false))
-		assertEquals(UiKind.WINDOW, resolveUiKind(UiMode.WINDOW, javafxAvailable = true))
-		assertEquals(UiKind.BROWSER, resolveUiKind(UiMode.WINDOW, javafxAvailable = false))
-		assertEquals(UiKind.BROWSER, resolveUiKind(UiMode.BROWSER, javafxAvailable = true))
-		assertEquals(UiKind.NONE, resolveUiKind(UiMode.NONE, javafxAvailable = true))
+		assertEquals(UiKind.WINDOW, resolveUiKind(UiMode.AUTO, windowAvailable = true))
+		assertEquals(UiKind.BROWSER, resolveUiKind(UiMode.AUTO, windowAvailable = false))
+		assertEquals(UiKind.WINDOW, resolveUiKind(UiMode.WINDOW, windowAvailable = true))
+		assertEquals(UiKind.BROWSER, resolveUiKind(UiMode.WINDOW, windowAvailable = false))
+		assertEquals(UiKind.BROWSER, resolveUiKind(UiMode.BROWSER, windowAvailable = true))
+		assertEquals(UiKind.NONE, resolveUiKind(UiMode.NONE, windowAvailable = true))
 	}
 
 	@Test
@@ -144,7 +144,7 @@ class UiManagerTest {
 	@Test
 	fun windowStartErrorStillFallsBackToBrowser() {
 		val browser = FakeUi()
-		val window = FakeUi(startFailure = NoClassDefFoundError("javafx/application/Platform"))
+		val window = FakeUi(startFailure = NoClassDefFoundError("org/cef/CefApp"))
 		val manager = manager(UiMode.WINDOW, browser, window)
 
 		manager.start(url)
@@ -158,7 +158,7 @@ class UiManagerTest {
 		val browser = FakeUi()
 		val window = FakeUi(
 			startFailure = IllegalStateException("no window"),
-			closeFailure = NoClassDefFoundError("com/sun/javafx/tk/Toolkit"),
+			closeFailure = NoClassDefFoundError("org/cef/CefClient"),
 		)
 		val manager = manager(UiMode.WINDOW, browser, window)
 
@@ -175,7 +175,7 @@ class UiManagerTest {
 		val manager = UiManager(
 			AppProperties(ui = UiMode.WINDOW),
 			{ browser },
-			{ throw NoClassDefFoundError("javafx/stage/Stage") },
+			{ throw NoClassDefFoundError("javax/swing/JFrame") },
 			{ true },
 		)
 
@@ -195,28 +195,38 @@ class UiManagerTest {
 	}
 
 	@Test
-	fun windowModeWithoutJavafxWarnsAndUsesTheBrowser() {
+	fun windowModeWithoutJcefBundleWarnsAndUsesTheBrowser() {
 		val browser = FakeUi()
 		val window = FakeUi()
-		val manager = manager(UiMode.WINDOW, browser, window, javafx = false)
+		val manager = manager(UiMode.WINDOW, browser, window, windowAvailable = false)
 
 		val warnings = captureWarnings { manager.start(url) }
 
 		assertEquals(listOf(url), browser.started)
 		assertTrue(window.started.isEmpty())
 		assertEquals(UiKind.BROWSER, manager.kind)
-		assertTrue(warnings.any { "JavaFX" in it }, "warnings: $warnings")
+		assertTrue(warnings.any { "JCEF bundle" in it }, "warnings: $warnings")
 	}
 
 	@Test
-	fun autoModeWithoutJavafxUsesTheBrowserQuietly() {
+	fun autoModeWithoutJcefBundleUsesTheBrowserQuietly() {
 		val browser = FakeUi()
-		val manager = manager(UiMode.AUTO, browser, FakeUi(), javafx = false)
+		val manager = manager(UiMode.AUTO, browser, FakeUi(), windowAvailable = false)
 
 		val warnings = captureWarnings { manager.start(url) }
 
 		assertEquals(listOf(url), browser.started)
 		assertTrue(warnings.isEmpty(), "warnings: $warnings")
+	}
+
+	@Test
+	fun logsWhenWindowOpens() {
+		val manager = manager(UiMode.WINDOW, FakeUi(), FakeUi())
+
+		val logs = captureLogs { manager.start(url) }
+
+		assertTrue(logs.any { it.level == Level.INFO && it.formattedMessage == "App window opened" }, "logs: $logs")
+		assertTrue(logs.none { it.level.isGreaterOrEqual(Level.WARN) }, "logs: $logs")
 	}
 
 	@Test
@@ -286,7 +296,11 @@ class UiManagerTest {
 	}
 
 	/** Runs [action] and returns the messages [UiManager] logged at WARN or above meanwhile. */
-	private fun captureWarnings(action: () -> Unit): List<String> {
+	private fun captureWarnings(action: () -> Unit): List<String> =
+		captureLogs(action).filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }
+
+	/** Runs [action] and returns everything [UiManager] logged meanwhile. */
+	private fun captureLogs(action: () -> Unit): List<ILoggingEvent> {
 		val logger = LoggerFactory.getLogger(UiManager::class.java) as Logger
 		val appender = ListAppender<ILoggingEvent>().apply { start() }
 		logger.addAppender(appender)
@@ -295,6 +309,6 @@ class UiManagerTest {
 		} finally {
 			logger.detachAppender(appender)
 		}
-		return appender.list.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }
+		return appender.list
 	}
 }
