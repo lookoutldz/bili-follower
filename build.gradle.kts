@@ -338,8 +338,12 @@ val jpackageInstaller = tasks.register<JPackage>("jpackageInstaller") {
 			"--type", "deb",
 			"--linux-package-name", "bili-follower",
 			"--linux-shortcut", "--linux-app-category", "net",
-			// What the JavaFX WebView window needs from the system.
-			"--linux-package-deps", "libgtk-3-0, libxtst6, libxxf86vm1, libgl1, libxslt1.1",
+			// What the JCEF window needs from the system. "t64 | plain" keeps both Ubuntu 24.04 / Debian 13 and the
+			// releases before their 64-bit time_t rename installable.
+			"--linux-package-deps",
+			"libnss3, libnspr4, libatk1.0-0t64 | libatk1.0-0, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, " +
+				"libcups2t64 | libcups2, libdrm2, libgbm1, libxkbcommon0, libxcomposite1, libxdamage1, libxfixes3, " +
+				"libxrandr2, libpango-1.0-0, libcairo2, libasound2t64 | libasound2, libxtst6, libxi6, libxrender1",
 		)
 	}
 }
