@@ -162,6 +162,7 @@ class JcefWindow(
 		val client = app.createClient()
 		checkChromiumStarted(CefApp.getState())
 		client.addFocusHandler(FocusLoopGuard)
+		if (System.getProperty("os.name").startsWith("Mac")) client.addKeyboardHandler(MacEditShortcuts)
 		client.addRequestHandler(object : CefRequestHandlerAdapter() {
 			override fun onBeforeBrowse(
 				browser: CefBrowser?,
