@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Window test for a packaged app on a desktop (macOS, Windows): starts the launcher given as the only argument with
 # the app window on a temporary data directory and checks that the window opens instead of falling back to the
-# browser, that a second launch asks it to come to the front and exits on its own, and that "quit" stops the app and
-# every Chromium helper process it started. Used by the release workflow; also runs locally, e.g.
+# browser and that Chromium's helper processes run, that a second launch asks it to come to the front and exits on its
+# own, and that "quit" stops the app and every Chromium helper process it started. Used by the release workflow; also
+# runs locally, e.g.
 #   scripts/window-test.sh build/jpackage/image/BiliFollower.app/Contents/MacOS/BiliFollower
 set -euo pipefail
 
@@ -60,6 +61,10 @@ wait_for "grep -q 'App window opened' '$log' 2>/dev/null || grep -q 'falling bac
 	|| fail "no window within 60 s"
 grep -q "falling back to the browser" "$log" && fail "the window could not start; the app fell back to the browser"
 echo "OK window"
+
+# A window whose Chromium never ran would leave no helper processes, so the check after quitting would pass anyway.
+wait_for helpers_running 30 || fail "no Chromium helper processes are running while the window is open"
+echo "OK chromium"
 
 second_pid=$(start $((port + 1)))
 wait_for "! kill -0 $second_pid 2>/dev/null" 60 || fail "a second launch on the same data directory kept running"
